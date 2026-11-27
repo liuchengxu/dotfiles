@@ -107,6 +107,7 @@ function session(settings = {}) {
   const inputHandlers = [];
   const notices = [];
   const shortcuts = new Map();
+  let bound = false;
   extension({
     on(event, handler) {
       const list = handlers.get(event) ?? [];
@@ -119,8 +120,13 @@ function session(settings = {}) {
     registerMessageRenderer(type, renderer) { messageRenderers.set(type, renderer); },
     registerShortcut(id, def) { shortcuts.set(id, def); },
     registerToolRenderer(factory) { renderers.push(factory); },
-    getSettings: () => settings,
+    // Pi refuses settings while an extension loads and binds the real methods after the factories ran.
+    getSettings: () => {
+      if (!bound) throw new Error("Extension runtime not initialized. Action methods cannot be called during extension loading.");
+      return settings;
+    },
   });
+  bound = true;
   const emit = (event, payload, ctx = {}) => {
     let result;
     for (const handler of handlers.get(event) ?? []) result = handler(payload, ctx) ?? result;

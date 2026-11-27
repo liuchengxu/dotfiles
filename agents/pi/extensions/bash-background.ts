@@ -1057,11 +1057,12 @@ export default function bashBackground(pi: ExtensionAPI) {
 	}
 
 	// `"bashRows": "all"` in settings.json keeps a row for every finished command; the default
-	// keeps one for a change or a failure only. Read at load, so `/reload` applies an edit.
-	const vanishRuns = (pi.getSettings() as { bashRows?: string }).bashRows !== "all";
+	// keeps one for a change or a failure only. Read when a row is drawn, not at load: pi refuses
+	// getSettings() while an extension loads, and a reload draws its rows before session_start.
+	const keepRunRows = () => (pi.getSettings() as { bashRows?: string }).bashRows === "all";
 	/** A finished, successful foreground bash call that leaves no row. */
 	function rowVanishes(command: string): boolean {
-		return readOnlyInspection(command) || (vanishRuns && !bashChange(command));
+		return readOnlyInspection(command) || (!keepRunRows() && !bashChange(command));
 	}
 
 	const backgroundTimings = new Map<string, { id?: string; startedAt: number; executionStartedAt?: number; finishedAt?: number; processAlive: boolean; state?: BgState; exit?: { code?: number; signal?: number } }>();
