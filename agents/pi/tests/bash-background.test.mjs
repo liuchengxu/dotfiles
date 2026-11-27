@@ -96,7 +96,7 @@ test("bg_wait for an unknown task falls through to pi-subagents", () => {
 });
 
 /** A loaded extension with helpers that replay pi's run events against it. */
-function session() {
+function session(settings = {}) {
   const handlers = new Map();
   const tools = new Map();
   const messageRenderers = new Map();
@@ -119,6 +119,7 @@ function session() {
     registerMessageRenderer(type, renderer) { messageRenderers.set(type, renderer); },
     registerShortcut(id, def) { shortcuts.set(id, def); },
     registerToolRenderer(factory) { renderers.push(factory); },
+    getSettings: () => settings,
   });
   const emit = (event, payload, ctx = {}) => {
     let result;
@@ -368,12 +369,56 @@ test("routine GitHub reads fold, but mutations, mutation-named tools and failure
     for (const command of ["gh api -X GET repos/owner/repo", "gh api --method=GET repos/owner/repo", "gh api -XGET repos/owner/repo"]) {
       assert.deepEqual(render("bash", { command, description: "Fetch state" }), [], command);
     }
-    for (const command of ["gh api repos/o/r/git/refs/heads/topic -?DELETE", "gh api repos/o/r/*", "gh api repos/o/r/git/[r]efs", "gh api repos/o/r/git/refs/heads/topic {-X,DELETE}", "gh api $FLAGS repos/o/r", "gh api repos/o/r/git/refs/heads/topic '--method=DELETE'", "gh api repos/o/r/issues '-ftitle=new'", 'gh pr merge 42', "gh pr comment 42 --body approved", "gh api repos/o/r/issues -f title=new", "gh api graphql -f query=mutation", "gh api -X DELETE repos/o/r", "gh api --method=DELETE repos/o/r", "gh api -XDELETE repos/o/r", "gh api repos/o/r/git/refs/heads/topic -iXDELETE", "gh api repos/o/r/git/refs/heads/topic -iX DELETE", "gh api -ftitle=x repos/o/r", "gh api -Fnum=1 repos/o/r", "gh api --field=title=x repos/o/r", "gh api --input=payload.json repos/o/r", "gh api --method=POST repos/o/r", "gh run rerun 1", "git push", "printf x > .env", "python3 check.py"]) {
+    for (const command of ["gh api repos/o/r/git/refs/heads/topic -?DELETE", "gh api repos/o/r/*", "gh api repos/o/r/git/[r]efs", "gh api repos/o/r/git/refs/heads/topic {-X,DELETE}", "gh api $FLAGS repos/o/r", "gh api repos/o/r/git/refs/heads/topic '--method=DELETE'", "gh api repos/o/r/issues '-ftitle=new'", 'gh pr merge 42', "gh pr comment 42 --body approved", "gh api repos/o/r/issues -f title=new", "gh api graphql -f query=mutation", "gh api -X DELETE repos/o/r", "gh api --method=DELETE repos/o/r", "gh api -XDELETE repos/o/r", "gh api repos/o/r/git/refs/heads/topic -iXDELETE", "gh api repos/o/r/git/refs/heads/topic -iX DELETE", "gh api -ftitle=x repos/o/r", "gh api -Fnum=1 repos/o/r", "gh api --field=title=x repos/o/r", "gh api --input=payload.json repos/o/r", "gh api --method=POST repos/o/r", "gh run rerun 1", "git push", "printf x > .env"]) {
       assert.ok(render("bash", { command, description: "Perform requested operation" }).length, command);
     }
     for (const tool of ["mcp__slack__post_message", "mcp__service__deploy", "mcp__github__merge_pull_request"]) {
       assert.ok(render(tool, {}).length, tool + " must not disappear on success");
     }
+  } finally { s.shutdown(); }
+});
+
+test("a successful run leaves no row while a change or a failure keeps one; bashRows all keeps every row", async () => {
+  const s = session();
+  try {
+    const theme = { fg: (_color, text) => text, bold: text => text };
+    const row = (command, extra = {}) => s.renderer("bash").renderCall({ command, description: "Step" }, theme, {
+      args: { command, description: "Step" }, state: {}, expanded: false, isPartial: false, isError: false, ...extra,
+    });
+    const runs = [
+      "node wd-refresh-away.mjs", "T=~/notes/tools/t.mjs; cd /tmp && E=x env -u HTTP_PROXY node x.mjs",
+      "python3 check.py", "npm test", "cargo build", "pip list", "brew info jq", "cat <<'EOF' | grep x",
+      "curl -X GET https://example.test", "curl -XGET https://example.test", "curl -s https://example.test", "ssh host 'git status'",
+      "ls > /dev/null", "xargs cat",
+    ];
+    const changes = [
+      "git commit -m x", "git push", "cat >> log.md <<'EOF'", "printf x > .env", "echo hi 2>/dev/null > f", "sed -i s/a/b/ f",
+      "mv a b", "cp a b", "rm c", "mkdir d", "tee out", "npm install x", "sudo npm i x", "python3 -m pip install x",
+      "cargo add x", "go get x", "curl -X POST https://example.test", "curl -d k=v https://example.test", "curl -o page.html https://example.test",
+      "curl --method=DELETE https://example.test", "gh pr merge 42", "find . -name x -delete", "sort -o out in",
+      "rg -l x | xargs sed -i s/a/b/", "rg -l x | xargs rm",
+    ];
+    for (const command of runs) assert.deepEqual(row(command).render(160), [], "a run leaves no row: " + command);
+    for (const command of changes) assert.ok(row(command).render(160).length, "a change keeps its row: " + command);
+    assert.ok(row("python3 check.py", { isError: true }).render(160).length, "a failure keeps its row");
+    assert.match(row("python3 check.py", { expanded: true }).render(160).join("\n"), /python3 check\.py/, "Ctrl+O shows a run");
+    assert.ok(row("npm test", { isPartial: true }).render(160).length, "a running command keeps its row");
+
+    // A detached task keeps its row, with its outcome, on either setting.
+    const command = "sleep 0.2";
+    const id = await s.background(command);
+    const args = { command, description: "Wait briefly" };
+    const live = s.renderer("bash").renderCall(args, theme, { args, state: {}, expanded: false, isPartial: false, isError: false, toolCallId: "call" });
+    await s.finish(id);
+    assert.match(live.render(160)[0], new RegExp(`^⏺ Wait briefly · ${id} · exit code 0 · \\d+s$`));
+
+    // `"bashRows": "all"` keeps every finished command's row, and still folds a read-only inspection.
+    const all = session({ bashRows: "all" });
+    try {
+      const keep = (command) => all.renderer("bash").renderCall({ command, description: "Step" }, theme, { args: { command, description: "Step" }, state: {}, expanded: false, isPartial: false, isError: false }).render(160);
+      assert.deepEqual(keep("python3 check.py"), ["⏺ Step"], "a run keeps its row");
+      assert.deepEqual(keep("cat f"), [], "a read-only inspection still leaves no row");
+    } finally { all.shutdown(); }
   } finally { s.shutdown(); }
 });
 
@@ -418,10 +463,11 @@ test("opaque tokens with trailing hyphens redact; short runs stay; long password
   const s = session();
   try {
     for (const secret of [hyphens, `https://user:${"pw.".repeat(30)}@example.test/x`]) {
-      const label = s.renderer("bash").renderCall({ command: "python3 probe.py", description: `Probe ${secret}` }, theme, { args: {}, state: {}, expanded: false, isPartial: false, isError: false }).render(200).join("\n");
+      const label = s.renderer("bash").renderCall({ command: "python3 probe.py", description: `Probe ${secret}` }, theme, { args: {}, state: {}, expanded: false, isPartial: true, isError: false }).render(200).join("\n");
+      assert.ok(label, "a running row is drawn");
       assert.doesNotMatch(label, /user:|A{16}/, "credential material must not print");
     }
-    const keeps = s.renderer("bash").renderCall({ command: "python3 probe.py", description: `Probe ${short}` }, theme, { args: {}, state: {}, expanded: false, isPartial: false, isError: false }).render(200).join("\n");
+    const keeps = s.renderer("bash").renderCall({ command: "python3 probe.py", description: `Probe ${short}` }, theme, { args: {}, state: {}, expanded: false, isPartial: true, isError: false }).render(200).join("\n");
     assert.match(keeps, new RegExp(short), "a 35-character run is not a credential");
     const dock = dockTask({ id: "bg-1", command: `curl https://user:${"q.".repeat(40)}@h/x`, description: "Watch", startedAt: 0, state: "running" });
     assert.doesNotMatch(dock.label, /user:/);

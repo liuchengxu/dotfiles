@@ -1007,14 +1007,61 @@ export default function bashBackground(pi: ExtensionAPI) {
 
 	function readOnlyInspection(command: string): boolean {
 		if (!command.trim()) return false;
-		// Output silencing writes nothing: drop `>/dev/null`-style
-		// redirects and bare fd duplication (`2>&1`) before the split,
-		// so they neither trip the redirect escape nor the `&` splitter.
-		// Every other redirection still escapes readOnlySegment.
-		const silenced = command
+		return silenceOutput(command).split(/\|\||&&|;|\||\n|&/).every(segment => !segment.trim() || readOnlySegment(segment));
+	}
+
+	/** Output silencing writes nothing: drop `>/dev/null`-style redirects and
+	 * bare fd duplication (`2>&1`) before the split, so they neither trip the
+	 * redirect escape nor the `&` splitter. Every other redirection still
+	 * escapes readOnlySegment. */
+	function silenceOutput(command: string): string {
+		return command
 			.replace(/\d*>>?\s*\/dev\/null\b/g, " ")
 			.replace(/\d?>>&\d\b/g, " ");
-		return silenced.split(/\|\||&&|;|\||\n|&/).every(segment => !segment.trim() || readOnlySegment(segment));
+	}
+
+	// With `bashRows` at its default, a successful foreground command leaves no row unless
+	// it is a recognised change. A change redirects to a file, names a file verb,
+	// installs or publishes a package, or sends a write to the network; for a
+	// command the allowlist knows, what it does not clear may write. Anything
+	// else is a run: a script that changes state behind a run's name is the
+	// accepted loss. A detached task keeps its row, with its outcome.
+	const FILE_VERBS = /^(?:mv|cp|rm|rmdir|mkdir|touch|ln|chmod|chown|chgrp|install|truncate|dd|tee|split|rsync|scp)$/;
+	const PACKAGE_WRITES = /^(?:install|add|remove|rm|uninstall|un|i|up|update|upgrade|publish|link|unlink|init|create|delete|purge|get|services|tap|untap|tidy|sync)$/;
+	// A prefix hands the command to the verb that follows it.
+	const THROUGH = new Set(["sudo", "env", "time", "nohup", "command", "xargs"]);
+	function changeSegment(segment: string): boolean {
+		const tokens = segment.trim().split(/\s+/).filter(Boolean);
+		while (tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0]) || THROUGH.has(commandName(tokens[0])))) tokens.shift();
+		const name = commandName(tokens[0] ?? "");
+		if (FILE_VERBS.test(name)) return true;
+		if (READ_ONLY_COMMANDS.has(name) || /^(?:git|gh|sed|find|sort|tree)$/.test(name)) return !readOnlySegment(tokens.join(" "));
+		if (/^(?:pip[0-9.]*|npm|pnpm|yarn|bun|cargo|brew|apt|apt-get|gem|go|uv|conda)$/.test(name)) {
+			return tokens.slice(1, 3).some(token => PACKAGE_WRITES.test(token));
+		}
+		if (name === "curl" || name === "wget") {
+			// A body, an upload, or an output file is a write, and so is a method other than
+			// GET. An attached method value (-XGET, -iXDELETE) is not part of a flag cluster.
+			const flags = tokens.map(token => /^-[a-zA-Z]*X[A-Za-z]+$/.test(token) ? `-${token.slice(1, token.indexOf("X"))}` : token);
+			if (flags.some(token => /^-[a-zA-Z]*[dFToO]$/.test(token) || /^--(?:data|json|form|upload-file|post-data|post-file|output)(?:=|$)/.test(token))) return true;
+			const methods = tokens.flatMap((token, index) => {
+				const attached = /^-[a-zA-Z]*X(.+)$/.exec(token) ?? /^--(?:method|request)=(.*)$/.exec(token);
+				return attached ? [attached[1]] : /^-[a-zA-Z]*X$/.test(token) || token === "--method" || token === "--request" ? [tokens[index + 1] ?? ""] : [];
+			});
+			return methods.length > 0 && !methods.every(method => /^GET$/i.test(method));
+		}
+		return /(?:^|\s)-m\s+pip[0-9.]*\s+(?:install|uninstall)\b/.test(segment);
+	}
+	function bashChange(command: string): boolean {
+		return silenceOutput(command).split(/\|\||&&|;|\||\n|&/).some(segment => segment.includes(">") || changeSegment(segment));
+	}
+
+	// `"bashRows": "all"` in settings.json keeps a row for every finished command; the default
+	// keeps one for a change or a failure only. Read at load, so `/reload` applies an edit.
+	const vanishRuns = (pi.getSettings() as { bashRows?: string }).bashRows !== "all";
+	/** A finished, successful foreground bash call that leaves no row. */
+	function rowVanishes(command: string): boolean {
+		return readOnlyInspection(command) || (vanishRuns && !bashChange(command));
 	}
 
 	const backgroundTimings = new Map<string, { id?: string; startedAt: number; executionStartedAt?: number; finishedAt?: number; processAlive: boolean; state?: BgState; exit?: { code?: number; signal?: number } }>();
@@ -1158,7 +1205,7 @@ function taskElapsed(task: BgTask): string {
 	}
 	function persistsWhenDone(name: string, args: Record<string, unknown> | undefined): boolean {
 		if (mutationTools.has(name) || MUTATION_NAME.test(name)) return true;
-		if (name === "bash") return !readOnlyInspection(String(args?.command ?? ""));
+		if (name === "bash") return !rowVanishes(String(args?.command ?? ""));
 		if (name === "read" && skillName(String(args?.path ?? "")) !== undefined) return true;
 		return false;
 	}
@@ -1194,8 +1241,11 @@ function taskElapsed(task: BgTask): string {
 						invalidate() {},
 					};
 				}
-				if (!context.expanded && !context.isPartial && !context.isError
-					&& readOnlyInspection(String(input?.command ?? ""))) {
+				const command = String(input?.command ?? "");
+				const task = context.toolCallId ? backgroundTimings.get(context.toolCallId) : undefined;
+				// A detached task keeps its row with its outcome. Anything else that is neither a
+				// change nor a failure leaves none once it is done.
+				if (!context.expanded && !context.isPartial && !context.isError && !task && rowVanishes(command)) {
 					return new Container();
 				}
 				const call = context.toolCallId ? active.get(context.toolCallId) : undefined;
@@ -1203,7 +1253,6 @@ function taskElapsed(task: BgTask): string {
 				// A background task's row keeps the imperative: its spinner and exit
 				// words say the state. A foreground call is progressive while it runs
 				// and past once it is done.
-				const task = context.toolCallId ? backgroundTimings.get(context.toolCallId) : undefined;
 				const tensed = task ? undefined : context.isPartial === true;
 				return operationHeader(renderBashCall(input, theme, context.expanded, context.cwd, hintRequested, tensed), theme, context);
 			}
