@@ -45,11 +45,14 @@ The comment policy above remains the authority for code comments.
 
 ## Review prompt
 
-What smaller correct solution exists? Which added code, state, API, test, or
-comment could it remove or simplify? What does it save, and what would it cost
-the reader or caller? Are the normal path, effects, and errors clear? What
-wrong implementation would the tests catch? For a new shared mechanism, are
-its rule, owner, and dependents clear?
+What does each meaningful addition earn in behavior, clarity, or safety beyond
+the current implementation or coverage? For each new test, name the plausible
+regression it catches that the existing suite would miss. Could a simpler
+change deliver the same benefit? Which added code, state, API, test, or
+comment could it remove or simplify? What concrete savings does it offer, and
+what would it cost the reader or caller? Are the normal path, effects, and
+errors clear? For a new shared mechanism, are its rule, owner, and dependents
+clear?
 
 Review independently: trace a real caller and a failure case. If purpose is
 unclear, seek the contract or name the missing evidence; obscurity is not proof
