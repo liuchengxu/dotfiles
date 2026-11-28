@@ -2,7 +2,7 @@
 
 - Preserve unrelated edits and concurrent work. Ask before discarding work outside the requested scope.
 - A plan or review does not authorize implementation.
-- When the user authorizes substantial implementation of a plan, use the shared `implement-and-review` skill.
+- Use the shared `implement-and-review` skill for substantial authorized implementation of a plan, or an explicit user request for this workflow on an authorized edit. For example, changes across callers or stored data can be substantial; an isolated routine edit usually is not.
 - Ask before destructive actions, external messages, publication, commits, or pushes unless the user explicitly requests them.
 - An approval covers the approved action only, not later actions.
 - Before you delete or overwrite something, look at it.
