@@ -30,8 +30,8 @@ house style.
 - **Verify against source.** Check commands, flags, configuration keys, paths,
   links, and examples against the repository or the source they describe. Mark
   anything you could not verify.
-- **One authoritative home.** Keep each maintained requirement in one place;
-  link to it from summaries and guides.
+- **One authoritative home.** Keep each maintained definition, rule, or workflow
+  in one place; link to it from summaries and guides.
 
 On an update, fix the touched section and the references that depend on it,
 within the requested scope. Report other affected material; do not turn a
@@ -39,14 +39,16 @@ narrow edit into a whole-document pass unless asked.
 
 ## Documentation and prose
 
-For wording that preserves meaning and references, apply the prose tests below.
-Before changing a rule's meaning, name, or home — including its triggers or
-exceptions — run this inventory; its result is the change's scope:
+Apply the prose tests below to new or revised explanations and paraphrases,
+even when the contract is unchanged. A typo or local wording fix needs only a
+local read. Before changing a maintained definition, rule, or workflow's
+meaning, name, or home — including its triggers or exceptions — run this
+inventory; its result is the change's scope:
 
-- State the intended rule in one sentence (owner path and anchor) before
+- State the intended meaning in one sentence (owner path and anchor) before
   reading existing text, so existing wording stays evidence, not authority.
 - Search the docs cluster — explicit paths, plus repo-wide searches for the
-  rule's names, anchors, and distinctive trigger terms. Record terms and
+  subject's names, anchors, and distinctive trigger terms. Record terms and
   paths. Inspect each hit, including alias hits the search discovers.
 - Mark each passage **owner / cite / delete / keep(reason)**. A keep needs a
   reason beyond truth: independent factual claim, one-way implication,
@@ -58,8 +60,7 @@ exceptions — run this inventory; its result is the change's scope:
 After editing: repeat the searches and reconcile every hit with its mark,
 verify changed links against real anchors, and write the reply from the final
 diff — name each changed document and its role, and disclose unresolved hits.
-Apply the deletion test while drafting each sentence, not only afterwards, and
-inspect the mirrored passage before proposing a redundancy fix.
+Apply the deletion test while drafting each sentence, not only afterwards.
 
 Three prose-specific tests:
 
@@ -67,11 +68,15 @@ Three prose-specific tests:
   answers; then temporarily delete it and ask what becomes harder or wrong.
   "Nothing" means remove it. "It shows we addressed the review" belongs in the
   review reply, not the document.
-- **Mirror test.** When a redundancy finding names one side of a relationship
-  (glossary vs. definition, guide vs. model), inspect the mirrored passage on
-  the other side before closing the finding. If both sides already link to
-  each other and leave no ownership ambiguity, an "X owns Y" sentence adds
-  nothing — the links are the ownership claim.
+- **Mirror test.** Read the passages in context, including relevant surrounding
+  and unchanged text and the authoritative glossary, spec, or runbook. Compare
+  meaning, not wording: actor, trigger, obligation, scope, and exceptions.
+  Put needed updates in the canonical owner when authorized; elsewhere, link
+  instead of restating the same contract. Distinguish drift from genuine local
+  behavioral differences: state their scope and difference. A short safety or
+  independent-reader reminder may stay when justified; link to the owner.
+  If both sides already link to each other and leave no ownership ambiguity,
+  an "X owns Y" sentence adds nothing — the links are the ownership claim.
 - **Final-state test.** The text describes the current contract and the
   rationale a reader needs, not the editing session. Decisions, history,
   alternatives considered, and review acknowledgements belong in the reply or
@@ -92,8 +97,9 @@ When consulting model reviewers on changed prose, ask: which added sentences
 can be deleted without losing a requirement, qualification, necessary
 explanation, or useful navigation? Which passages narrate organization or
 acknowledge a review request without helping the reader? For each redundancy
-finding, what do the mirrored passages in linked documents say? For each
-ownership statement worth retaining, what ambiguity does it resolve? Keep a
+finding, which two passages did you compare, and what would the reader lose
+if one became a link? For each ownership statement worth retaining, what
+ambiguity does it resolve? Keep a
 narrow consultation to the changed prose and its relevant references.
 
 ## Stand alone

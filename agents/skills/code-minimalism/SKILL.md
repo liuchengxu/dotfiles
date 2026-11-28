@@ -19,12 +19,11 @@ propagated state, a test coupled to an unnecessary mechanism — costs turns and
 churn to remove, and review's sunk-cost reasoning tends to preserve it. So ask
 at the decision points, not as a narrated checklist before every function:
 
-**Write prompt:** What changes, and what must still work? Are the normal path,
-effects, and errors clear? For a new shared mechanism, what rule does it serve,
-who owns it, and who depends on it?
+**Write prompt:** What is the simplest change that delivers the required behavior and keeps the normal path, effects, and failures clear?
+For a new shared mechanism, what rule does it serve, who owns it, and who depends on it?
 
-- State the required behavior and the smallest intended change before the
-  first edit. Name the behavior or clarity an addition buys.
+- State the required behavior, what must still work, and the smallest intended
+  change before the first edit. Name the behavior or clarity an addition buys.
 - Search for an existing mechanism before introducing another one. Reuse it
   for the same rule and reason to change; inspect all callers before changing
   shared behavior. Similar code can implement separate policies.
