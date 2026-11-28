@@ -44,6 +44,12 @@ the id was not recognized, say so; never substitute another model.
 - Write one self-contained prompt file: the context, where the material is, the
   exact questions, a length cap, and "mark claims you did not verify". Give
   every model the same prompt.
+- For a source-based review, state the selected review aspects in the prompt —
+  pick from: canonical home, final-state description, necessity/location,
+  correctness, cross-references, terminology, operator safety, content loss —
+  and omit irrelevant ones; the prose tests behind them are defined in
+  [writing-docs — Documentation and prose](../writing-docs/SKILL.md#documentation-and-prose).
+  A narrow consultation asks only its specific question and stays narrow.
 - For a code review, add one question naming the comment policy
   (`~/.dotfiles/agents/skills/code-minimalism/references/comment-policy.md`
   when present): do the added comment lines meet it, with its keep-list and

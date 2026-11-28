@@ -37,6 +37,65 @@ On an update, fix the touched section and the references that depend on it,
 within the requested scope. Report other affected material; do not turn a
 narrow edit into a whole-document pass unless asked.
 
+## Documentation and prose
+
+For wording that preserves meaning and references, apply the prose tests below.
+Before changing a rule's meaning, name, or home — including its triggers or
+exceptions — run this inventory; its result is the change's scope:
+
+- State the intended rule in one sentence (owner path and anchor) before
+  reading existing text, so existing wording stays evidence, not authority.
+- Search the docs cluster — explicit paths, plus repo-wide searches for the
+  rule's names, anchors, and distinctive trigger terms. Record terms and
+  paths. Inspect each hit, including alias hits the search discovers.
+- Mark each passage **owner / cite / delete / keep(reason)**. A keep needs a
+  reason beyond truth: independent factual claim, one-way implication,
+  referential definition, concrete example, dated quotation, or a separate
+  requirement (different actor, scope, or obligation).
+- Draft the owning text and the citation set together; flag hits outside the
+  authorized scope instead of editing them.
+
+After editing: repeat the searches and reconcile every hit with its mark,
+verify changed links against real anchors, and write the reply from the final
+diff — name each changed document and its role, and disclose unresolved hits.
+Apply the deletion test while drafting each sentence, not only afterwards, and
+inspect the mirrored passage before proposing a redundancy fix.
+
+Three prose-specific tests:
+
+- **Deletion test.** For each added sentence, name the reader question it
+  answers; then temporarily delete it and ask what becomes harder or wrong.
+  "Nothing" means remove it. "It shows we addressed the review" belongs in the
+  review reply, not the document.
+- **Mirror test.** When a redundancy finding names one side of a relationship
+  (glossary vs. definition, guide vs. model), inspect the mirrored passage on
+  the other side before closing the finding. If both sides already link to
+  each other and leave no ownership ambiguity, an "X owns Y" sentence adds
+  nothing — the links are the ownership claim.
+- **Final-state test.** The text describes the current contract and the
+  rationale a reader needs, not the editing session. Decisions, history,
+  alternatives considered, and review acknowledgements belong in the reply or
+  the ADR; retain history where the document's purpose requires it (a dated
+  record, migration guidance). Search for "we decided / previously / no
+  longer / as of this writing / formerly / replaced" to find candidates — the
+  matches are candidates to inspect, never auto-deletions.
+
+An ownership or structure-narrating sentence earns its place only when it
+resolves a plausible ambiguity about scope or authority that headings,
+placement, and links leave unresolved. Contrast: "This subsection owns the
+class definitions; the glossary links to them" (remove — the glossary row
+already says "see the GATE-01 definition") versus "This section owns their
+cryptographic relationship; T3 owns whether the deployment intended the
+guest" (keep — it separates two adjacent owners a reader could confuse).
+
+When consulting model reviewers on changed prose, ask: which added sentences
+can be deleted without losing a requirement, qualification, necessary
+explanation, or useful navigation? Which passages narrate organization or
+acknowledge a review request without helping the reader? For each redundancy
+finding, what do the mirrored passages in linked documents say? For each
+ownership statement worth retaining, what ambiguity does it resolve? Keep a
+narrow consultation to the changed prose and its relevant references.
+
 ## Stand alone
 
 A session hides state: prior findings, local files, renames, tentative terms.

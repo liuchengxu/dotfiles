@@ -1,13 +1,13 @@
 ---
 name: code-minimalism
 description: >
-  Write and review code so every addition is necessary, singular, and
-  structurally safe. Use when writing new code, reviewing a diff, or
-  running a KISS/necessity pass. Six questions catch most problems:
-  does a requirement force this, does an existing API already do it, can
-  the guarantee move earlier, where is the error caught earliest, does
-  each test prove one distinct thing, and does a test prove the behavior
-  or only the mechanism.
+  Write and review code so each addition earns its cost through required
+  behavior, clarity, or structural safety. Use when writing new code,
+  reviewing a diff, or running a KISS/necessity pass. Six questions catch
+  most problems: what behavior or clarity does this serve, does an existing
+  API serve the same rule, can a stable guarantee move earlier, where can
+  an error be caught with enough information, what regression does each
+  test catch, and does a test prove behavior or only the mechanism.
 ---
 
 # Code minimalism
@@ -19,12 +19,17 @@ propagated state, a test coupled to an unnecessary mechanism — costs turns and
 churn to remove, and review's sunk-cost reasoning tends to preserve it. So ask
 at the decision points, not as a narrated checklist before every function:
 
+**Write prompt:** What changes, and what must still work? Are the normal path,
+effects, and errors clear? For a new shared mechanism, what rule does it serve,
+who owns it, and who depends on it?
+
 - State the required behavior and the smallest intended change before the
-  first edit. If you cannot name what forces an addition, do not add it.
-- Search for an existing mechanism before introducing another one; extending
-  an imperfect existing API beats wrapping it.
-- Decide where each invariant is first guaranteed (construction) and where
-  each failure is earliest detected, before writing the check.
+  first edit. Name the behavior or clarity an addition buys.
+- Search for an existing mechanism before introducing another one. Reuse it
+  for the same rule and reason to change; inspect all callers before changing
+  shared behavior. Similar code can implement separate policies.
+- Establish stable facts once; recheck facts that can change or expire at use.
+  Decide where each failure can first be detected with enough information.
 - Before writing or keeping a comment, apply the comment policy in
   `references/comment-policy.md` beside this skill: a comment earns its place
   only by that policy's reasons, and its keep-list and exceptions apply
@@ -33,77 +38,99 @@ at the decision points, not as a narrated checklist before every function:
   the proposed mechanism is necessary for them.
 
 A brief rationale is required only for consequential additions: a new API,
-abstraction, state, or validation boundary.
+abstraction, state, or validation boundary. Clear names and helpers that expose
+the normal path, effects, or failure can earn their lines without an ADR.
+
+For prose, use [writing-docs](../writing-docs/SKILL.md#documentation-and-prose).
+The comment policy above remains the authority for code comments.
+
+## Review prompt
+
+What smaller correct solution exists? Which added code, state, API, test, or
+comment could it remove or simplify? What does it save, and what would it cost
+the reader or caller? Are the normal path, effects, and errors clear? What
+wrong implementation would the tests catch? For a new shared mechanism, are
+its rule, owner, and dependents clear?
+
+Review independently: trace a real caller and a failure case. If purpose is
+unclear, seek the contract or name the missing evidence; obscurity is not proof
+of redundancy. Recommend deletion only with a behavior-preserving alternative
+and a concrete gain. Report consequences, not style-only findings.
 
 ## The meta-principle
 
-Every line of code is a maintenance liability. Add code only when a
-requirement forces it, and prefer mechanisms that make mistakes
-structurally impossible over mechanisms that catch them later.
+Every line of code has a maintenance cost. Add it for required behavior or
+clarity that earns that cost, and prefer mechanisms that make mistakes
+structurally impossible when the guarantee can remain true.
 
 Six dimensions, each with one question to ask. The examples are Rust; apply
 the same checks with the equivalents of the language at hand.
 
-## 1. Necessity — "What requirement forces this?"
+## 1. Necessity — "What behavior or clarity does this serve?"
 
-Every addition must trace to a named requirement: an invariant in an
-ADR, a test case, a bug report, or an external contract. If nothing
-names it, delete it.
-
-Before writing a new function, variant, wrapper, test, or constant,
-state the requirement it serves. "It might be useful" and "for
-compatibility" (on an unbuilt release) are not requirements.
+Before adding a function, variant, wrapper, test, or constant, name its
+required behavior or clarity benefit. An ADR, test, bug report, or external
+contract can establish the need; readable names and helpers can expose the
+normal path, effects, and failure without a separate decision record.
+"It might be useful" is not enough; compatibility needs a real consumer.
 
 Checklist:
-- Does an ADR decision, issue, or invariant name this behavior?
-- What breaks if I delete it? If nothing, delete it.
-- Is this variant still produced by any construction path? If not,
-  delete it.
-- Am I keeping this "just in case"? Delete it; git remembers.
+- What breaks or becomes harder to understand if I delete it?
+- Before deleting an API, path, constant, or test, trace public/external and
+  indirect consumers, including old clients or persisted data when relevant.
+  The absence of a local construction path does not prove disuse.
+- Could a fixed string be a wire contract, or a test catch a plausible
+  externally observable regression? Preserve that behavior, not necessarily
+  its current implementation.
+- Is this kept "just in case," or is a consumer or contract still unverified?
+  Name missing evidence rather than treating git history as compatibility.
 
 ## 2. Single mechanism — "Does an existing API already guarantee this?"
 
-Before adding a new function, method, error variant, or wrapper, check
-whether an existing one can serve the purpose — possibly with a fix. If
-the existing API does it imperfectly, fix it where it stands rather than
-adding a parallel "safer" version.
+Before adding a function, method, error variant, or wrapper, check whether
+an existing one serves the same rule and should change for the same reason.
+Inspect all callers and their contracts before changing shared behavior.
+Similar code may implement separate policy, even in the same crate.
 
-Parallel implementations are the most common over-engineering in
-security patches. The instinct is to build a *new safe path* rather than
-audit the existing one. But the old path does not disappear — it becomes
-a trap for the next contributor.
+Parallel implementations can leave an unsafe old path as a trap for the next
+contributor. Audit that path before adding a *new safe path*, but do not merge
+policies merely because their current implementations look alike.
 
 Checklist:
 - **New sanitization/formatting layer.** Check whether `From` impls,
-  `Display`, or constructors already sanitize. Fixing Display at the
-  source is always cheaper than wrapping every consumer.
-- **New wrapper around an inner type.** Can the inner type be made safe
-  with a one-line change (e.g., `{0}` → fixed string)?
-- **Duplicated logic between files.** Same crate = deduplicate.
-  Separate crates with different dependencies = acceptable duplication;
-  a shared crate for one function is worse.
+  `Display`, or constructors already provide the required guarantee. Change
+  shared formatting only if all callers need that policy; different audiences
+  may need different representations.
+- **New wrapper around an inner type.** Can the inner type safely serve its
+  callers with a smaller change (e.g., `{0}` → fixed string)? Preserve
+  distinctions consumers need for diagnosis or recovery.
+- **Duplicated logic between files.** Share a rule with one owner and reason
+  to change, not just matching syntax. Weigh coupling and dependencies against
+  the duplication removed.
 
-Signals you are about to violate this:
-- "This is a *safer* version of X" — fix X instead.
-- "This keeps the old behavior intact" — if the old behavior is wrong,
-  it should change.
-- "This way we don't touch existing callers" — if callers have a bug,
-  they should be touched.
+Signals to investigate:
+- "This is a *safer* version of X" — can X serve the same contract safely?
+- "This keeps the old behavior intact" — is that behavior required or a bug?
+- "This way we don't touch existing callers" — which callers need the fix,
+  and which legitimately require different behavior?
 
 ## 3. Construction-time guarantees — "Can the guarantee move earlier?"
 
-A guarantee enforced at construction (type system, `From` impl,
-`Display`, const assert) needs no enforcement at consumption sites. A
-guarantee enforced at each consumption site will eventually be missed by
-a new caller.
+Establish stable facts once, at construction or parsing when possible, rather
+than asking each consumer to re-prove them. Recheck facts that can change or
+expire at use: authorization, resource availability, or mutable external state
+is not guaranteed forever by an earlier check.
 
 Checklist:
-- **Sanitization.** Sanitize in `From`/constructor/`Display`, not in a
-  method called by each consumer.
-- **Validation.** Validate in the type's constructor or parse function,
-  not at each use site.
-- **Correctness.** Prefer a type that cannot represent the bad state
-  over a runtime check that rejects it.
+- **Sanitization.** Establish a shared representation policy in a constructor,
+  `From`, or `Display` when it suits all consumers; keep context-specific
+  policies at the appropriate boundary.
+- **Validation.** Separate stable input validity from facts that must still
+  hold when an effect occurs.
+- **Correctness.** Prefer a type that cannot represent the bad state when
+  its guarantee remains valid over the value's lifetime.
+- **Secondary state.** Derive it where possible. If it must be stored, name
+  its owner, writer, and invalidation rule.
 - **Constants replicating upstream values.** Cite the upstream source
   in a comment; do not invent a number that "seems right."
 
@@ -121,24 +148,29 @@ Checklist:
 - Does this test assert third-party library internals rather than our
   behavior? Testing that reqwest classifies its own errors is fragile;
   testing that *our* classification handles reqwest's output is robust.
+- Do failures retain distinctions callers need to choose an action or recover?
+  Do not collapse them merely to shorten code.
+- For changes with multiple effects, what can complete before failure, and
+  what happens on retry? Choose handling from that contract, not a blanket
+  error, logging, or transaction rule.
 
 ## 5. Distinct test value — "Does each test prove one distinct thing?"
 
-Every test must guard a distinct boundary or failure mode. Two tests
-proving the same property, or a test proving something guaranteed by
-construction, are noise that slows the suite and hides real failures.
+Name the plausible regression each test catches. Overlapping tests can earn
+their cost at different boundaries; remove duplication only when remaining
+coverage protects the externally observable behavior.
 
 Checklist:
 - Does an existing unit test already cover this classification table?
-  If yes, the integration test only needs to verify the *wiring* (that
-  the right error type flows through), not re-enumerate every case.
-- Is this test asserting a static string is static, or a fixed enum arm
-  is fixed? Delete it; the type system guarantees it.
-- Does this test enumerate N cases where 2–3 cover the distinct paths?
-  Reduce to the minimum set that exercises each code path.
+  The integration test may only need to verify the *wiring* (that the right
+  error type flows through), unless boundary behavior adds a distinct risk.
+- Is this test merely repeating a construction guarantee, or protecting a
+  contract the type system cannot enforce? A fixed string or enum mapping
+  may be externally consumed; test it when a plausible change could break it.
+- Which wrong implementation would each case catch? Reduce redundant cases,
+  not distinct boundaries or externally observable regressions.
 
-## 6. Behavior vs. mechanism — "Does this test prove the behavior is
-needed, or that this mechanism is necessary?"
+## 6. Behavior vs. mechanism — "Does this test prove behavior or require this mechanism?"
 
 A passing test that exercises a mechanism is evidence that the tested
 *behavior* matters. It is not evidence that the *mechanism* is the
@@ -155,8 +187,9 @@ Checklist:
   result? If the latter, propose the alternative and verify the test
   still passes conceptually.
 - Before judging a design necessary or unnecessary, inventory who owns
-  each input and what callers independently choose. A parameter with
-  one value across all callers is not an independent choice.
+  each input and what callers independently choose. Identical values across
+  known callers suggest a parameter may be unnecessary, but check public,
+  indirect, and older consumers before removing the choice.
 
 ## Worked example
 
