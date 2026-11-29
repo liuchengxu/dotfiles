@@ -14,6 +14,12 @@ const jiti = createJiti(import.meta.url, { alias: {
   "@earendil-works/pi-tui": join(root, "node_modules/@earendil-works/pi-tui/dist/index.js"),
 } });
 const { default: extension, dockTask, bgHintText, redactSecrets } = await jiti.import(new URL("../extensions/bash-background.ts", import.meta.url).pathname);
+// The fold needs the host side too: its row patch, its per-frame linking, and Pi's real row component.
+const { linkRows, default: disclosure } = await jiti.import(new URL("../extensions/disclosure.ts", import.meta.url).pathname);
+const { ToolExecutionComponent, UserMessageComponent, initTheme } = await jiti.import(join(root, "dist/index.js"));
+const { Container, stripTerminalSequences } = await jiti.import(join(root, "node_modules/@earendil-works/pi-tui/dist/index.js"));
+initTheme();
+disclosure({});
 
 test("a dock label is one line: edge newlines that pass validation are stripped from the description", () => {
   const task = { id: "bg-1", command: "sleep 1", description: "\nRun a short check\n", startedAt: 0, state: "running" };
@@ -553,9 +559,18 @@ test("a collapsed row bolds only its leading verb, progressive while running and
     assert.match(row("bash", bash), /\*\*Exploring\*\* the test layout/);
     assert.match(row("bash", { ...bash, description: "Run the test suite" }), /\*\*Running\*\* the test suite/);
     assert.match(row("bash", { ...bash, description: "Stop the server" }), /\*\*Stopping\*\* the server/, "a known verb takes its progressive form");
+    // Verbs met in real labels take their listed forms, irregular or not.
+    for (const [label, running, done] of [
+      ["Draft the script", "Drafting", "Drafted"], ["Rewrite the page", "Rewriting", "Rewrote"], ["Restore the file", "Restoring", "Restored"],
+      ["Migrate the tests", "Migrating", "Migrated"], ["Keep the note", "Keeping", "Kept"], ["View the function", "Viewing", "Viewed"],
+      ["Own the rows", "Owning", "Owned"], ["Open the config", "Opening", "Opened"], ["Monitor the logs", "Monitoring", "Monitored"],
+      ["Set up the harness", "Setting", "Set"], ["Revert the edit", "Reverting", "Reverted"],
+    ]) {
+      assert.ok(row("bash", { ...bash, description: label }).endsWith(`**${running}**${label.slice(label.indexOf(" "))}`), label);
+      assert.equal(row("bash", { ...bash, command: "python3 check.py", description: label }, { isPartial: false, isError: true }), `✗ **${done}**${label.slice(label.indexOf(" "))}`, label);
+    }
     // No rule-based guessing: a verb outside the table stays exactly as written.
-    assert.match(row("bash", { ...bash, description: "Open the config" }), /\*\*Open\*\* the config/, "never 'Openning'");
-    assert.match(row("bash", { ...bash, description: "Monitor the logs" }), /\*\*Monitor\*\* the logs/, "never 'Monitorring'");
+    assert.match(row("bash", { ...bash, description: "Foobar the config" }), /\*\*Foobar\*\* the config/, "never 'Foobared'");
     assert.match(row("bash", { ...bash, description: "constructor checks" }), /\*\*constructor\*\* checks/, "an inherited property is not a verb form");
     // A tool without a label keeps its name while running; never a blank row.
     assert.match(row("mcp__svc__do_thing", {}), /\*\*svc\*\* do thing\n\s+⎿ mcp__svc__do_thing$/, "an unknown tool shows its name while running, never a blank row");
@@ -566,8 +581,7 @@ test("a collapsed row bolds only its leading verb, progressive while running and
     // A failed bash row persists, so it is where a done-state label is observable.
     const failed = (description) => row("bash", { ...bash, command: "python3 check.py", description }, { isPartial: false, isError: true });
     assert.deepEqual(failed("Explore the test layout"), "✗ **Explored** the test layout");
-    assert.deepEqual(failed("Open the config"), "✗ **Open** the config", "no invented past tense for a verb outside the table");
-    // Mutation verbs read the same way: Posting while it runs, Posted once it is done.
+    assert.deepEqual(failed("Foobar the config"), "✗ **Foobar** the config", "no invented past tense for a verb outside the table");    // Mutation verbs read the same way: Posting while it runs, Posted once it is done.
     assert.match(row("bash", { ...bash, description: "Post the review replies" }), /\*\*Posting\*\* the review replies/);
     assert.deepEqual(failed("Post the review replies"), "✗ **Posted** the review replies");
     // A successful foreground mutation persists too, and reads as done.
@@ -579,8 +593,8 @@ test("a collapsed row bolds only its leading verb, progressive while running and
     assert.match(row("mcp__svc__post", post), /\*\*Posting\*\* the review replies/, "running: progressive");
     assert.match(row("mcp__svc__post", post, { isPartial: false }), /^⏺ \*\*Posted\*\* the review replies\n\s+⎿ mcp__svc__post$/, "done: past tense");
     assert.match(row("mcp__svc__post", post, { isPartial: false, isError: true }), /^✗ \*\*Posted\*\* the review replies\b/, "failed: past tense");
-    // A verb outside the table keeps the author's words in both states.
-    assert.match(row("bash", { ...bash, description: "Set up the cluster" }), /\*\*Set\*\* up the cluster/);
+    // A phrasal verb follows its first word: Set up runs as Setting up and ends as Set up.
+    assert.match(row("bash", { ...bash, description: "Set up the cluster" }), /\*\*Setting\*\* up the cluster/);
   } finally { s.shutdown(); }
 });
 
@@ -936,4 +950,71 @@ test("the tool description carries the budget and the manual key", () => {
 test("the hint text tells tmux users to press twice", () => {
   assert.equal(bgHintText(false), "Ctrl+B to run in background");
   assert.equal(bgHintText(true), "Ctrl+B Ctrl+B to run in background");
+});
+
+test("a finished row reports whether it stays; a background task's row reports nothing", async () => {
+  const s = session();
+  try {
+    const theme = { fg: (_color, text) => text, bg: (_color, text) => text, bold: (text) => text };
+    const ctx = (args, state, extra = {}) => ({ args, state, expanded: false, isPartial: false, isError: false, cwd: tmpdir(), invalidate() {}, ...extra });
+    const call = (tool, args, state, extra) => { s.renderer(tool).renderCall(args, theme, ctx(args, state, extra)).render(160); return state; };
+    assert.equal(call("edit", { path: "/r/a.ts", edits: [] }, {}).keptCall, true, "a finished edit stays");
+    assert.equal(call("bash", { command: "cargo build", description: "Build" }, {}).keptCall, false, "a finished run leaves no row");
+    const failed = {};
+    s.renderer("bash").renderResult({ content: [{ type: "text", text: "error: could not compile" }] }, { expanded: false, isPartial: false }, theme,
+      ctx({ command: "cargo build", description: "Build" }, failed, { isError: true })).render(160);
+    assert.equal(failed.keptResult, true, "a failure stays through its result line");
+    await s.background("sleep 0.2");
+    const task = call("bash", { command: "sleep 0.2", description: "Wait briefly" }, {}, { toolCallId: "call" });
+    assert.equal(task.keptCall, undefined, "a background task keeps its own row and never joins a fold");
+  } finally { s.shutdown(); }
+});
+
+test("the fold line counts the rows it stands for, failures last and in red; a folded row draws nothing", () => {
+  const s = session();
+  try {
+    // Only the error colour survives the theme, so the line reads as it is built.
+    const theme = { fg: (color, text) => color === "error" ? `[${text}]` : text, bg: (_color, text) => text, bold: (text) => text };
+    const args = { command: "cargo build", description: "Compile the page" };
+    const r = (toolName, command, isError) => ({ toolName, args: command === undefined ? {} : { command }, result: { isError } });
+    const call = (state, extra = {}) => s.renderer("bash").renderCall(args, theme, { args, state, expanded: false, isPartial: false, isError: true, cwd: tmpdir(), ...extra }).render(160).join("\n");
+    assert.equal(call({ fold: [r("bash", "git commit -m x"), r("edit"), r("write"), r("bash", "sed -i s/a/b/ c"), r("bash", "cargo build", true), r("cargo build", undefined, true)] }),
+      "⏺ 1 commit · 1 edit · 1 file written · 1 change · [2 failed] · Ctrl+O for details");
+    assert.equal(call({ fold: [r("bash", "git commit -m x"), r("bash", "git push"), r("write"), r("write")] }), "⏺ 1 commit · 1 push · 2 files written · Ctrl+O for details");
+    assert.deepEqual(s.renderer("bash").renderCall(args, theme, { args, state: { folded: true }, expanded: false, isPartial: false, isError: true }).render(160), [], "the call part");
+    assert.deepEqual(s.renderer("bash").renderResult({ content: [{ type: "text", text: "error: could not compile" }] }, { expanded: false, isPartial: false }, theme,
+      { args, state: { folded: true }, expanded: false, isPartial: false, isError: true }).render(160), [], "and a failure's result line");
+    assert.match(call({ folded: true }, { expanded: true }), /Compiled the page/, "Ctrl+O shows the row");
+  } finally { s.shutdown(); }
+});
+
+test("a run of kept rows folds in the chat, and Ctrl+O opens it", () => {
+  const s = session();
+  try {
+    const renderer = (tool) => s.renderer(tool);
+    const definition = (tool) => ({ renderShell: "self",
+      renderCall: (args, theme, context) => renderer(tool).renderCall(args, theme, context),
+      renderResult: (result, options, theme, context) => renderer(tool).renderResult(result, options, theme, context) });
+    const finished = (tool, id, args, result) => {
+      const component = new ToolExecutionComponent(tool, id, args, {}, definition(tool), { requestRender() {} }, tmpdir());
+      component.updateResult(result, false);
+      return component;
+    };
+    const ok = { content: [{ type: "text", text: "ok" }], isError: false };
+    const commit = finished("bash", "c1", { command: "git commit -m x", description: "Commit the picker" }, ok);
+    const edit = finished("edit", "c2", { path: "/r/a.ts", edits: [{ oldText: "a", newText: "b" }] }, { content: [], details: { diff: "" } });
+    const build = finished("bash", "c3", { command: "cargo build", description: "Compile the page" }, { content: [{ type: "text", text: "error: could not compile" }], isError: true });
+    const chat = new Container();
+    for (const child of [new UserMessageComponent("the question"), commit, edit, build]) chat.addChild(child);
+    linkRows(chat);
+    const plain = (lines) => lines.map(stripTerminalSequences);
+    chat.render(160);
+    assert.deepEqual(plain(chat.render(160)).slice(-2).map((line) => line.trim()), ["", "⏺ 1 commit · 1 edit · 1 failed · Ctrl+O for details"], "three rows become one line after the prompt's blank line");
+    for (const component of [commit, edit, build]) component.setExpanded(true);
+    const open = plain(chat.render(160));
+    assert.ok(open.some((line) => /⏺ Committed the picker/.test(line)), "Ctrl+O shows the commit");
+    assert.ok(open.some((line) => /^edit \/r\/a\.ts$/.test(line.trim())), "the edit");
+    assert.ok(open.some((line) => /✗ Compiled the page/.test(line)) && open.some((line) => /error: could not compile/.test(line)), "and the failure's message");
+    assert.ok(!open.some((line) => /Ctrl\+O for details/.test(line)), "and no fold line");
+  } finally { s.shutdown(); }
 });

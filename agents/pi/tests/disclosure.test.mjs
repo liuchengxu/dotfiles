@@ -73,6 +73,61 @@ test("a tool row keeps Pi's blank line when expanded", () => {
 	assert.deepEqual(plain(chat.render(80)).slice(-2), ["", "ROW 2"]);
 });
 
+// A finished row that stays: it reports that on its state, draws nothing when
+// folded, and draws the fold line for the rows it stands for.
+const keptRow = (id) => {
+	const draw = (context) => {
+		if (context.expanded) return [`ROW ${id}`];
+		if (context.state.folded) return [];
+		context.state.keptCall = true;
+		return context.state.fold ? [`FOLD ${context.state.fold.length}`] : [`ROW ${id}`];
+	};
+	const component = new ToolExecutionComponent("edit", id, { path: "/r/a.ts" }, {},
+		{ renderShell: "self", renderCall: (_args, _theme, context) => ({ render: () => draw(context), invalidate() {} }),
+			renderResult: () => ({ render: () => [], invalidate() {} }) },
+		{ requestRender() {} }, process.cwd());
+	component.updateResult({ content: [], isError: false }, false);
+	return component;
+};
+
+test("finished rows that stay fold into one line per run, and a note starts a new run", () => {
+	const chat = new Container();
+	const first = keptRow("c1"), second = keptRow("c2"), third = keptRow("c3");
+	for (const child of [prompt(), first, second, new AssistantMessageComponent(interim(NOTE)), third]) chat.addChild(child);
+	linkRows(chat);
+	chat.render(80);
+	const lines = plain(chat.render(80));
+	const fold = lines.indexOf("FOLD 2");
+	assert.ok(fold > 0 && lines[fold - 1] === "", "the fold line takes the run's place, after the prompt's blank line");
+	assert.ok(!lines.includes("ROW c1") && !lines.includes("ROW c2"), "the rows it stands for draw nothing");
+	assert.deepEqual(lines.slice(-2), ["", "ROW c3"], "a run with one row is unchanged, after the note's blank line");
+	assert.deepEqual(first.rendererState, { keptCall: true, folded: true });
+	assert.deepEqual(second.rendererState.fold, [first, second]);
+	assert.equal(third.rendererState.fold, undefined);
+});
+
+test("a live row and a vanished row inside a run stay out of the fold", () => {
+	const chat = new Container();
+	const first = keptRow("c1"), last = keptRow("c4");
+	for (const child of [prompt(), first, row("c2", []), row("c3", ["LIVE"]), last]) chat.addChild(child);
+	linkRows(chat);
+	chat.render(80);
+	assert.deepEqual(plain(chat.render(80)).slice(-3), ["", "LIVE", "FOLD 2"], "the live row keeps its line, and the fold line joins it");
+	assert.deepEqual(last.rendererState.fold, [first, last]);
+});
+
+test("Ctrl+O shows every row of a folded run", () => {
+	const chat = new Container();
+	const first = keptRow("c1"), second = keptRow("c2");
+	for (const child of [prompt(), first, second]) chat.addChild(child);
+	linkRows(chat);
+	chat.render(80);
+	chat.render(80);
+	for (const component of [first, second]) component.setExpanded(true);
+	const lines = plain(chat.render(80));
+	assert.ok(lines.includes("ROW c1") && lines.includes("ROW c2") && !lines.includes("FOLD 2"));
+});
+
 test("a final reply and a tool-only step render as before", () => {
 	const reply = new AssistantMessageComponent({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: NOTE }] });
 	const lines = reply.render(80);

@@ -1187,6 +1187,25 @@ function taskElapsed(task: BgTask): string {
 		format: ["Formatted", "Formatting"], lint: ["Linted", "Linting"], bench: ["Benched", "Benching"],
 		ask: ["Asked", "Asking"], answer: ["Answered", "Answering"], summarize: ["Summarized", "Summarizing"],
 		trim: ["Trimmed", "Trimming"], plan: ["Planned", "Planning"], map: ["Mapped", "Mapping"],
+		draft: ["Drafted", "Drafting"], rewrite: ["Rewrote", "Rewriting"], restore: ["Restored", "Restoring"],
+		migrate: ["Migrated", "Migrating"], keep: ["Kept", "Keeping"], view: ["Viewed", "Viewing"], own: ["Owned", "Owning"],
+		open: ["Opened", "Opening"], monitor: ["Monitored", "Monitoring"], save: ["Saved", "Saving"], set: ["Set", "Setting"],
+		change: ["Changed", "Changing"], replace: ["Replaced", "Replacing"], revert: ["Reverted", "Reverting"], reset: ["Reset", "Resetting"],
+		refactor: ["Refactored", "Refactoring"], implement: ["Implemented", "Implementing"], simplify: ["Simplified", "Simplifying"],
+		drop: ["Dropped", "Dropping"], extract: ["Extracted", "Extracting"], split: ["Split", "Splitting"], combine: ["Combined", "Combining"],
+		wire: ["Wired", "Wiring"], bump: ["Bumped", "Bumping"], upgrade: ["Upgraded", "Upgrading"], configure: ["Configured", "Configuring"],
+		enable: ["Enabled", "Enabling"], disable: ["Disabled", "Disabling"], toggle: ["Toggled", "Toggling"], switch: ["Switched", "Switching"],
+		try: ["Tried", "Trying"], attempt: ["Attempted", "Attempting"], reproduce: ["Reproduced", "Reproducing"], capture: ["Captured", "Capturing"],
+		stage: ["Staged", "Staging"], stash: ["Stashed", "Stashing"], amend: ["Amended", "Amending"], tag: ["Tagged", "Tagging"],
+		document: ["Documented", "Documenting"], explain: ["Explained", "Explaining"], record: ["Recorded", "Recording"], note: ["Noted", "Noting"],
+		import: ["Imported", "Importing"], export: ["Exported", "Exporting"], sync: ["Synced", "Syncing"], link: ["Linked", "Linking"],
+		register: ["Registered", "Registering"], align: ["Aligned", "Aligning"], tighten: ["Tightened", "Tightening"], expand: ["Expanded", "Expanding"],
+		collapse: ["Collapsed", "Collapsing"], hide: ["Hid", "Hiding"], reveal: ["Revealed", "Revealing"], pin: ["Pinned", "Pinning"],
+		use: ["Used", "Using"], reuse: ["Reused", "Reusing"], convert: ["Converted", "Converting"], translate: ["Translated", "Translating"],
+		turn: ["Turned", "Turning"], get: ["Got", "Getting"], take: ["Took", "Taking"], confirm: ["Confirmed", "Confirming"],
+		decide: ["Decided", "Deciding"], prepare: ["Prepared", "Preparing"], finish: ["Finished", "Finishing"], complete: ["Completed", "Completing"],
+		clear: ["Cleared", "Clearing"], refresh: ["Refreshed", "Refreshing"], reload: ["Reloaded", "Reloading"], restart: ["Restarted", "Restarting"],
+		validate: ["Validated", "Validating"], audit: ["Audited", "Auditing"],
 	};
 	// `running` is undefined for a label that is never tensed: the background
 	// task header names its own state with a spinner or an exit, so tensing its
@@ -1210,7 +1229,52 @@ function taskElapsed(task: BgTask): string {
 		if (name === "read" && skillName(String(args?.path ?? "")) !== undefined) return true;
 		return false;
 	}
-	pi.registerToolRenderer((toolName, next) => ({
+	// A finished, collapsed row tells the host whether it stays, part by part:
+	// disclosure.ts folds a run of rows that stay. A folded row keeps its last
+	// report, or it would fold and unfold every other frame. A detached task
+	// keeps its own row and reports nothing.
+	function keptReport(component: Component, context: { state?: Record<string, unknown>; expanded?: boolean; isPartial?: boolean; toolCallId?: string },
+		key: "keptCall" | "keptResult", partial: boolean | undefined): Component {
+		const state = context.state;
+		if (!state || context.expanded || context.isPartial || partial || state.fold || state.folded) return component;
+		if (context.toolCallId && backgroundTimings.has(context.toolCallId)) return component;
+		return {
+			render(width) { const lines = component.render(width); state[key] = lines.length > 0; return lines; },
+			invalidate() { component.invalidate(); },
+		};
+	}
+	type View = { renderShell: string; renderCall: (...args: any[]) => Component; renderResult: (...args: any[]) => Component };
+	// Both parts of a row pass through keptReport on the object Pi calls.
+	function wrapping(view: View) {
+		return {
+			...view,
+			renderCall: (args: any, theme: any, context: any) => keptReport(view.renderCall(args, theme, context), context, "keptCall", context.isPartial),
+			renderResult: (result: any, options: any, theme: any, context: any) => keptReport(view.renderResult(result, options, theme, context), context, "keptResult", options.isPartial),
+		};
+	}
+	type FoldRow = { toolName: string; args?: Record<string, unknown>; result?: { isError?: boolean } };
+	// One line for a run of finished rows that stay: a count per kind in the
+	// order the rows came, failures last and in the error colour.
+	function foldLine(rows: FoldRow[], theme: { fg: (token: string, text: string) => string }): Component {
+		const counts = new Map<string, number>();
+		let failed = 0;
+		for (const { toolName, args, result } of rows) {
+			if (result?.isError) { failed++; continue; }
+			const command = toolName === "bash" ? String(args?.command ?? "") : "";
+			const kind = toolName === "edit" ? "edit" : toolName === "write" ? "file written"
+				: /\bgit commit\b/.test(command) ? "commit" : /\bgit push\b/.test(command) ? "push"
+					: toolName === "bash" ? "change" : toolName.replace(/^mcp__/, "").replace(/[_-]+/g, " ");
+			counts.set(kind, (counts.get(kind) ?? 0) + 1);
+		}
+		const parts = [...counts].map(([kind, n]) => `${n} ${n === 1 ? kind : kind === "file written" ? "files written" : `${kind}s`}`);
+		const muted = (text: string) => theme.fg("muted", text);
+		const text = [muted("⏺ "), parts.map(muted).join(muted(" · ")),
+			...(parts.length ? [muted(" · ")] : []),
+			...(failed ? [theme.fg("error", `${failed} failed`), muted(" · ")] : []),
+			muted("Ctrl+O for details")].join("");
+		return { render(width) { return width > 0 ? [truncateToWidth(text, width)] : []; }, invalidate() {} };
+	}
+	pi.registerToolRenderer((toolName, next) => wrapping({
 		renderShell: "self",
 		renderCall(args, theme, context) {
 			// A detached process stays live after its tool call returns.
@@ -1219,6 +1283,9 @@ function taskElapsed(task: BgTask): string {
 				if (!live) runningHeaders.delete(context.toolCallId);
 				else if (context.invalidate) runningHeaders.set(context.toolCallId, context.invalidate);
 			}
+			// A folded row draws nothing; the last of a run draws the fold line.
+			if (!context.expanded && context.state?.folded) return new Container();
+			if (!context.expanded && context.state?.fold) return foldLine(context.state.fold, theme);
 			if (!context.expanded && !context.isPartial && context.isError && context.state?.detailsCollapsed) {
 				return new Container();
 			}
@@ -1396,6 +1463,7 @@ function taskElapsed(task: BgTask): string {
 					context.state.writeSettled = true;
 				}
 			}
+			if (!options.expanded && (context.state?.folded || context.state?.fold)) return new Container();
 			if (!options.expanded && context.isError) {
 				const lines = result.content.filter(block => block.type === "text").flatMap(block => block.text.split(/\r?\n/)).map(line => line.trim()).filter(Boolean);
 				// A line that names its own failure outranks a retry note that merely says "could not".

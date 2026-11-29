@@ -121,6 +121,34 @@ function joinsRow(row: any): boolean {
   return false;
 }
 
+// Finished rows that stay fold into one line per run. A run is a stretch of
+// tool rows with no note, prompt or notice between; a live or a vanished row
+// inside it takes no part. Which finished rows stay is the renderer's knowledge:
+// each of a row's parts reports it (keptCall, keptResult). Of two or more, the
+// last draws the fold (fold lists them) and the others draw nothing (folded).
+// The rows a failed turn named stay out: they are a reveal already.
+function foldRuns(children: any[]): void {
+  const stays = (row: any): boolean => Boolean(row.rendererState.keptCall || row.rendererState.keptResult) && !row.rendererState.causal;
+  let kept: any[] = [];
+  const settle = (): void => {
+    kept.forEach((row, index) => {
+      const last = index === kept.length - 1;
+      const fold = kept.length > 1 && last ? kept : undefined;
+      const folded = kept.length > 1 && !last;
+      if (row.rendererState.fold === fold && Boolean(row.rendererState.folded) === folded) return;
+      if (fold) row.rendererState.fold = fold; else delete row.rendererState.fold;
+      if (folded) row.rendererState.folded = true; else delete row.rendererState.folded;
+      row.invalidate();
+    });
+    kept = [];
+  };
+  for (const child of children) {
+    if (child instanceof ToolExecutionComponent) { if (stays(child)) kept.push(child); }
+    else settle();
+  }
+  settle();
+}
+
 // pi-tui children cannot see their siblings; each frame tells a row which comes before it.
 export function linkRows(chat: Container): void {
   if ((chat as any)[linkedKey]) return;
@@ -129,6 +157,7 @@ export function linkRows(chat: Container): void {
   chat.render = (width: number) => {
     const { children } = chat;
     for (let index = 1; index < children.length; index++) (children[index] as any).predecessor = children[index - 1];
+    foldRuns(children);
     return render(width);
   };
 }
