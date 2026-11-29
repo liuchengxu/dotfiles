@@ -1,0 +1,18 @@
+# The following lines were added by Docker Desktop to add commands to your PATH.
+export PATH="$PATH:/Users/xlc/.docker/bin"
+# End of Docker Desktop section.
+
+export LANG=en_US.UTF-8
+
+
+# Local tools for login shells.
+eval "$(/opt/homebrew/bin/brew shellenv bash)"
+export PATH="$HOME/.local/bin:$HOME/.sp1/bin:$PATH"
+if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+# oMLX: CLI shim path begin
+case ":$PATH:" in
+  *":$HOME/.omlx/bin:"*) ;;
+  *) export PATH="$HOME/.omlx/bin:$PATH" ;;
+esac
+# oMLX: CLI shim path end

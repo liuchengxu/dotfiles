@@ -424,22 +424,6 @@ fcof() {
   git checkout -- $(git ls-files --modified | fzf --height=40% -m) >/dev/null
 }
 
-# agy -r without an ID picks a saved conversation with fzf; every other call runs agy as typed.
-agy() {
-  if [[ $# -gt 0 && ( $1 == -r || $1 == --resume || $1 == --conversation ) && ( $# -eq 1 || $2 == -* ) ]]; then
-    local line
-    # `agy conversations list` has no JSON form. Columns: ID SIZE MODIFIED STATUS TITLE, oldest first.
-    line=$(
-      command agy conversations list --limit 0 --sort age |
-        awk '$1 ~ /^[0-9a-f]{8}-/ { id=$1; when=$4" "$5; state=$6; $1=$2=$3=$4=$5=$6=""; sub(/^ +/, ""); rows[++n]=id "\t" when "  " state "  " $0 } END { for (i=n; i; i--) print rows[i] }' |
-        fzf --delimiter=$'\t' --with-nth=2.. --prompt='agy> ' --header=$'modified          status  title'
-    ) || return
-    command agy --conversation "${line%%$'\t'*}" "${@:2}"
-  else
-    command agy "$@"
-  fi
-}
-
 nop() {
   http_proxy= https_proxy= all_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= "$@"
 }
