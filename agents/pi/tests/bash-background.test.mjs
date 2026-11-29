@@ -16,7 +16,7 @@ const jiti = createJiti(import.meta.url, { alias: {
 const { default: extension, dockTask, bgHintText, redactSecrets } = await jiti.import(new URL("../extensions/bash-background.ts", import.meta.url).pathname);
 // The fold needs the host side too: its row patch, its per-frame linking, and Pi's real row component.
 const { linkRows, default: disclosure } = await jiti.import(new URL("../extensions/disclosure.ts", import.meta.url).pathname);
-const { ToolExecutionComponent, UserMessageComponent, initTheme } = await jiti.import(join(root, "dist/index.js"));
+const { AssistantMessageComponent, ToolExecutionComponent, UserMessageComponent, initTheme } = await jiti.import(join(root, "dist/index.js"));
 const { Container, stripTerminalSequences } = await jiti.import(join(root, "node_modules/@earendil-works/pi-tui/dist/index.js"));
 initTheme();
 disclosure({});
@@ -1005,8 +1005,10 @@ test("a run of kept rows folds in the chat, and Ctrl+O opens it", () => {
     const edit = finished("edit", "c2", { path: "/r/a.ts", edits: [{ oldText: "a", newText: "b" }] }, { content: [], details: { diff: "" } });
     const build = finished("bash", "c3", { command: "cargo build", description: "Compile the page" }, { content: [{ type: "text", text: "error: could not compile" }], isError: true });
     const chat = new Container();
-    for (const child of [new UserMessageComponent("the question"), commit, edit, build]) chat.addChild(child);
-    linkRows(chat);
+    // Each call goes back to the model before the next one, so Pi draws a tool-only step between the rows.
+    const step = (id) => new AssistantMessageComponent({ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id, name: "bash", arguments: {} }] });
+    for (const child of [new UserMessageComponent("the question"), commit, step("c2"), edit, step("c3"), build]) chat.addChild(child);
+    linkRows(chat, () => {});
     const plain = (lines) => lines.map(stripTerminalSequences);
     chat.render(160);
     assert.deepEqual(plain(chat.render(160)).slice(-2).map((line) => line.trim()), ["", "⏺ 1 commit · 1 edit · 1 failed · Ctrl+O for details"], "three rows become one line after the prompt's blank line");

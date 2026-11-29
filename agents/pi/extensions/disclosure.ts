@@ -106,59 +106,72 @@ function toolFallback(row: any, error?: unknown): Disclosure {
 const vanishedKey = Symbol.for("pi.disclosure.vanished");
 const linkedKey = Symbol.for("pi.disclosure.linked");
 
+// An assistant block with text: a note or a reply. A step that only calls tools has no text.
+function isNote(component: any): boolean {
+  return component instanceof AssistantMessageComponent
+    && (component.lastMessage?.content ?? []).some((block: any) => block.type === "text" && block.text.trim());
+}
+
 // The closest sibling that draws something decides: a visible row joins; a
 // note, the prompt, a notice or nothing keeps Pi's blank line.
 function joinsRow(row: any): boolean {
   for (let previous = row.predecessor; previous; previous = previous.predecessor) {
     if (previous instanceof ToolExecutionComponent) {
       if (!previous[vanishedKey]) return true;
-    } else {
-      const note = previous instanceof AssistantMessageComponent
-        && (previous.lastMessage?.content ?? []).some((block: any) => block.type === "text" && block.text.trim());
-      if (note || !(previous instanceof AssistantMessageComponent)) return false;
-    }
+    } else if (isNote(previous) || !(previous instanceof AssistantMessageComponent)) return false;
   }
   return false;
 }
 
 // Finished rows that stay fold into one line per run. A run is a stretch of
-// tool rows with no note, prompt or notice between; a live or a vanished row
-// inside it takes no part. Which finished rows stay is the renderer's knowledge:
-// each of a row's parts reports it (keptCall, keptResult). Of two or more, the
-// last draws the fold (fold lists them) and the others draw nothing (folded).
-// The rows a failed turn named stay out: they are a reveal already.
-function foldRuns(children: any[]): void {
+// tool rows with no note, prompt or notice between; a step that only calls
+// tools does not end one, and a live or a vanished row inside it takes no
+// part. Which finished rows stay is the renderer's knowledge: each of a row's
+// parts reports it (keptCall, keptResult) while it renders. Of two or more,
+// the last draws the fold (fold lists them) and the others draw nothing
+// (folded). The rows a failed turn named stay out: they are a reveal already.
+// Returns whether any mark changed, which costs one more frame.
+function foldRuns(children: any[]): boolean {
   const stays = (row: any): boolean => Boolean(row.rendererState.keptCall || row.rendererState.keptResult) && !row.rendererState.causal;
   let kept: any[] = [];
+  let changed = false;
   const settle = (): void => {
     kept.forEach((row, index) => {
       const last = index === kept.length - 1;
       const fold = kept.length > 1 && last ? kept : undefined;
       const folded = kept.length > 1 && !last;
-      if (row.rendererState.fold === fold && Boolean(row.rendererState.folded) === folded) return;
+      // Each pass builds a new list, so compare the members: a new array every frame would ask for another frame forever.
+      const holds = fold
+        ? Array.isArray(row.rendererState.fold) && row.rendererState.fold.length === fold.length && fold.every((member, at) => row.rendererState.fold[at] === member)
+        : row.rendererState.fold === undefined;
+      if (holds && Boolean(row.rendererState.folded) === folded) return;
       if (fold) row.rendererState.fold = fold; else delete row.rendererState.fold;
       if (folded) row.rendererState.folded = true; else delete row.rendererState.folded;
       row.invalidate();
+      changed = true;
     });
     kept = [];
   };
   for (const child of children) {
     if (child instanceof ToolExecutionComponent) { if (stays(child)) kept.push(child); }
-    else settle();
+    else if (isNote(child) || !(child instanceof AssistantMessageComponent)) settle();
   }
   settle();
+  return changed;
 }
 
 // pi-tui children cannot see their siblings; each frame tells a row which comes before it.
-export function linkRows(chat: Container): void {
+export function linkRows(chat: Container, requestRender: () => void): void {
   if ((chat as any)[linkedKey]) return;
   (chat as any)[linkedKey] = true;
   const render = chat.render.bind(chat);
   chat.render = (width: number) => {
     const { children } = chat;
     for (let index = 1; index < children.length; index++) (children[index] as any).predecessor = children[index - 1];
-    foldRuns(children);
-    return render(width);
+    const lines = render(width);
+    // A row reports that it stays while it renders, so a run is marked after the frame it became known in.
+    if (foldRuns(children)) requestRender();
+    return lines;
   };
 }
 
@@ -411,7 +424,7 @@ function patchHost(): void {
   const causalKey = Symbol.for("pi.disclosure.causal");
   function collapseFinishedDetails(host: any) {
     // Every turn boundary passes here, before the frame that shows the change.
-    linkRows(host.chatContainer);
+    linkRows(host.chatContainer, () => host.ui.requestRender());
     for (const child of host.chatContainer.children) {
       if (!(child instanceof ToolExecutionComponent) || !child.result || child.isPartial) continue;
       if (child.rendererState.detailsCollapsed) continue;

@@ -51,7 +51,7 @@ test("a tool row sits tight under the visible row before it", () => {
 	const step = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "c9", name: "bash", arguments: {} }] };
 	for (const child of [prompt(), new AssistantMessageComponent(interim(NOTE)), row("c1", ["ROW 1"]), row("c2", []),
 		new AssistantMessageComponent(step), row("c3", ["ROW 2"])]) chat.addChild(child);
-	linkRows(chat);
+	linkRows(chat, () => {});
 	assert.deepEqual(plain(chat.render(80)).slice(-3), ["", "ROW 1", "ROW 2"], "a vanished row or a step without text opens no gap");
 });
 
@@ -59,7 +59,7 @@ test("a tool row keeps Pi's blank line after a note or the prompt", () => {
 	for (const head of [[prompt(), new AssistantMessageComponent(interim(NOTE))], [prompt()]]) {
 		const chat = new Container();
 		for (const child of [...head, row("c1", ["ROW 1"])]) chat.addChild(child);
-		linkRows(chat);
+		linkRows(chat, () => {});
 		assert.deepEqual(plain(chat.render(80)).slice(-2), ["", "ROW 1"]);
 	}
 });
@@ -68,7 +68,7 @@ test("a tool row keeps Pi's blank line when expanded", () => {
 	const chat = new Container();
 	const last = row("c3", ["ROW 2"]);
 	for (const child of [prompt(), new AssistantMessageComponent(interim(NOTE)), row("c1", ["ROW 1"]), last]) chat.addChild(child);
-	linkRows(chat);
+	linkRows(chat, () => {});
 	last.setExpanded(true);
 	assert.deepEqual(plain(chat.render(80)).slice(-2), ["", "ROW 2"]);
 });
@@ -90,13 +90,17 @@ const keptRow = (id) => {
 	return component;
 };
 
-test("finished rows that stay fold into one line per run, and a note starts a new run", () => {
+test("finished rows that stay fold into one line per run; a tool-only step does not end a run, a note does", () => {
 	const chat = new Container();
 	const first = keptRow("c1"), second = keptRow("c2"), third = keptRow("c3");
-	for (const child of [prompt(), first, second, new AssistantMessageComponent(interim(NOTE)), third]) chat.addChild(child);
-	linkRows(chat);
+	const step = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "c9", name: "edit", arguments: {} }] };
+	for (const child of [prompt(), first, new AssistantMessageComponent(step), second, new AssistantMessageComponent(interim(NOTE)), third]) chat.addChild(child);
+	let requested = 0;
+	linkRows(chat, () => requested++);
 	chat.render(80);
+	assert.equal(requested, 1, "a run marked after a frame asks for one more");
 	const lines = plain(chat.render(80));
+	assert.equal(requested, 1, "and not again once the marks hold");
 	const fold = lines.indexOf("FOLD 2");
 	assert.ok(fold > 0 && lines[fold - 1] === "", "the fold line takes the run's place, after the prompt's blank line");
 	assert.ok(!lines.includes("ROW c1") && !lines.includes("ROW c2"), "the rows it stands for draw nothing");
@@ -110,7 +114,7 @@ test("a live row and a vanished row inside a run stay out of the fold", () => {
 	const chat = new Container();
 	const first = keptRow("c1"), last = keptRow("c4");
 	for (const child of [prompt(), first, row("c2", []), row("c3", ["LIVE"]), last]) chat.addChild(child);
-	linkRows(chat);
+	linkRows(chat, () => {});
 	chat.render(80);
 	assert.deepEqual(plain(chat.render(80)).slice(-3), ["", "LIVE", "FOLD 2"], "the live row keeps its line, and the fold line joins it");
 	assert.deepEqual(last.rendererState.fold, [first, last]);
@@ -120,7 +124,7 @@ test("Ctrl+O shows every row of a folded run", () => {
 	const chat = new Container();
 	const first = keptRow("c1"), second = keptRow("c2");
 	for (const child of [prompt(), first, second]) chat.addChild(child);
-	linkRows(chat);
+	linkRows(chat, () => {});
 	chat.render(80);
 	chat.render(80);
 	for (const component of [first, second]) component.setExpanded(true);
