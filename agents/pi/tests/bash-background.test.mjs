@@ -422,13 +422,13 @@ test("a successful run leaves no row while a change or a failure keeps one; bash
     const args = { command, description: "Wait briefly" };
     const live = s.renderer("bash").renderCall(args, theme, { args, state: {}, expanded: false, isPartial: false, isError: false, toolCallId: "call" });
     await s.finish(id);
-    assert.match(live.render(160)[0], new RegExp(`^⏺ Wait briefly · ${id} · exit code 0 · \\d+s$`));
+    assert.match(live.render(160)[0], new RegExp(`^⏺ Wait briefly \\(sleep 0\\.2\\) · ${id} · exit code 0 · \\d+s$`));
 
     // `"bashRows": "all"` keeps every finished command's row, and still folds a read-only inspection.
     const all = session({ bashRows: "all" });
     try {
       const keep = (command) => all.renderer("bash").renderCall({ command, description: "Step" }, theme, { args: { command, description: "Step" }, state: {}, expanded: false, isPartial: false, isError: false }).render(160);
-      assert.deepEqual(keep("python3 check.py"), ["⏺ Step"], "a run keeps its row");
+      assert.deepEqual(keep("python3 check.py"), ["⏺ Step (python3 check.py)"], "a run keeps its row");
       assert.deepEqual(keep("cat f"), [], "a read-only inspection still leaves no row");
     } finally { all.shutdown(); }
   } finally { s.shutdown(); }
@@ -541,6 +541,24 @@ test("expanding a collapsed tool row does not hand our component to the built-in
   } finally { s.shutdown(); }
 });
 
+test("a collapsed bash row shows the command's first line dimmed after the label", () => {
+  const s = session();
+  try {
+    const theme = { fg: (color, text) => color === "dim" ? `\x1b[2m${text}\x1b[22m` : text, bg: (_color, text) => text, bold: (text) => text };
+    const context = (args, extra = {}) => ({ args, toolCallId: "v", invalidate() {}, state: {}, cwd: tmpdir(),
+      executionStarted: true, argsComplete: true, isPartial: true, expanded: false, showImages: false, isError: false, outputPad: 1, ...extra });
+    const row = (args, extra, width = 200) => s.renderer("bash").renderCall(args, theme, context(args, extra)).render(width)[0];
+    const push = { command: "git push", description: "Push the branch" };
+    assert.equal(row(push, { isPartial: false }), "⏺ Pushed the branch\x1b[2m (git push)\x1b[22m");
+    assert.equal(stripTerminalSequences(row(push, { isPartial: false }, 27)), "⏺ Pushed the branch (git …)");
+    assert.equal(stripTerminalSequences(row(push, { isPartial: false }, 22)), "⏺ Pushed the branch");
+    assert.match(row({ command: "cd app &&\n  npm test", description: "Run the tests" }), /\x1b\[2m \(cd app && …\)\x1b\[22m$/);
+    const words = `echo ${"word ".repeat(25)}`;
+    assert.ok(stripTerminalSequences(row({ command: words, description: "Print a long line" })).endsWith(` (echo ${"word ".repeat(14)}word…)`));
+    assert.equal(row({ command: "git push", description: "git push" }, { isPartial: false }), "⏺ git push");
+  } finally { s.shutdown(); }
+});
+
 test("a collapsed row bolds only its leading verb, progressive while running and past when done", () => {
   const s = session();
   try {
@@ -566,8 +584,8 @@ test("a collapsed row bolds only its leading verb, progressive while running and
       ["Own the rows", "Owning", "Owned"], ["Open the config", "Opening", "Opened"], ["Monitor the logs", "Monitoring", "Monitored"],
       ["Set up the harness", "Setting", "Set"], ["Revert the edit", "Reverting", "Reverted"],
     ]) {
-      assert.ok(row("bash", { ...bash, description: label }).endsWith(`**${running}**${label.slice(label.indexOf(" "))}`), label);
-      assert.equal(row("bash", { ...bash, command: "python3 check.py", description: label }, { isPartial: false, isError: true }), `✗ **${done}**${label.slice(label.indexOf(" "))}`, label);
+      assert.match(row("bash", { ...bash, description: label }), new RegExp(`^\\S+ \\*\\*${running}\\*\\*${label.slice(label.indexOf(" "))} \\(`), label);
+      assert.equal(row("bash", { ...bash, command: "python3 check.py", description: label }, { isPartial: false, isError: true }), `✗ **${done}**${label.slice(label.indexOf(" "))} (python3 check.py)`, label);
     }
     // No rule-based guessing: a verb outside the table stays exactly as written.
     assert.match(row("bash", { ...bash, description: "Foobar the config" }), /\*\*Foobar\*\* the config/, "never 'Foobared'");
@@ -580,12 +598,12 @@ test("a collapsed row bolds only its leading verb, progressive while running and
     // author's words for any other verb: pi cannot inflect arbitrary past tense.
     // A failed bash row persists, so it is where a done-state label is observable.
     const failed = (description) => row("bash", { ...bash, command: "python3 check.py", description }, { isPartial: false, isError: true });
-    assert.deepEqual(failed("Explore the test layout"), "✗ **Explored** the test layout");
-    assert.deepEqual(failed("Foobar the config"), "✗ **Foobar** the config", "no invented past tense for a verb outside the table");    // Mutation verbs read the same way: Posting while it runs, Posted once it is done.
+    assert.deepEqual(failed("Explore the test layout"), "✗ **Explored** the test layout (python3 check.py)");
+    assert.deepEqual(failed("Foobar the config"), "✗ **Foobar** the config (python3 check.py)", "no invented past tense for a verb outside the table");    // Mutation verbs read the same way: Posting while it runs, Posted once it is done.
     assert.match(row("bash", { ...bash, description: "Post the review replies" }), /\*\*Posting\*\* the review replies/);
-    assert.deepEqual(failed("Post the review replies"), "✗ **Posted** the review replies");
+    assert.deepEqual(failed("Post the review replies"), "✗ **Posted** the review replies (python3 check.py)");
     // A successful foreground mutation persists too, and reads as done.
-    assert.match(row("bash", { ...bash, command: "git push", description: "Push the branch" }, { isPartial: false }), /^⏺ \*\*Pushed\*\* the branch$/);
+    assert.match(row("bash", { ...bash, command: "git push", description: "Push the branch" }, { isPartial: false }), /^⏺ \*\*Pushed\*\* the branch \(git push\)$/);
     // The same two states hold for every model-written label, not only bash: a
     // mutation-shaped mcp call persists when done, so it is where the done
     // state is observable.
@@ -740,14 +758,14 @@ test("a background task is one row: the header carries its id, time, and exit", 
     const context = { args, toolCallId: "call", invalidate() {}, state: {}, cwd: tmpdir(), executionStarted: true, argsComplete: true, isPartial: false, expanded: false, showImages: false, isError: false, outputPad: 1 };
     const header = () => renderer.renderCall(args, theme, context).render(120)[0];
     const handoff = (state = {}) => renderer.renderResult({ content: [{ type: "text", text: "" }], details: { handoff: `started ${id}` } }, { expanded: false, isPartial: false }, theme, { ...context, state }).render(120);
-    assert.match(header(), new RegExp(`Wait then fail · ${id} · \\d+s$`));
+    assert.match(header(), new RegExp(`Wait then fail \\(while \\[ ! -e .+\\) · ${id} · \\d+s$`));
     assert.doesNotMatch(header(), /Running/, "the spinner says it");
     assert.match(renderer.renderCall(args, theme, { ...context, state: { causal: true } }).render(120)[0], /^└ Wait then fail · while /, "a causal task row keeps the imperative");
     assert.deepEqual(handoff(), [], "no second row while the header is visible");
     assert.match(handoff({ causal: true })[0], new RegExp(`^↳ Wait then fail · ${id} · Running · \\d+s$`), "a row without the spinner says Running");
     writeFileSync(release, "");
     await s.finish(id);
-    assert.match(header(), new RegExp(`^✗ Wait then fail · ${id} · Failed \\(exit code 2\\) · \\d+s$`));
+    assert.match(header(), new RegExp(`^✗ Wait then fail \\(while \\[ ! -e .+\\) · ${id} · Failed \\(exit code 2\\) · \\d+s$`));
     assert.deepEqual(handoff(), []);
     assert.match(renderer.renderCall(args, theme, context).render(40)[0], /Failed \(exit code 2\)/, "a narrow row cuts the time, not the exit code");
     assert.match(handoff({ causal: true })[0], new RegExp(`^↳ Wait then fail · ${id} · Failed \\(exit code 2\\) · \\d+s$`), "a hidden header leaves one named row");

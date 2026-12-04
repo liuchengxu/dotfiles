@@ -57,7 +57,7 @@ import {
 	type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { renderDiff } from "@earendil-works/pi-coding-agent";
-import { Container, isKeyRelease, matchesKey, Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { Container, isKeyRelease, matchesKey, Text, truncateToWidth, visibleWidth, stripTerminalSequences, type Component } from "@earendil-works/pi-tui";
 import { colorChangeSummary, countDiffRuns, formatChangeCounts, renderDetailedDiff } from "./lib/tool-presentation.ts";
 import { worktreePath } from "./worktree-status.ts";
 
@@ -775,18 +775,26 @@ export default function bashBackground(pi: ExtensionAPI) {
 			if (cwd) lines.push(`  ⎿ cwd ${cwd}`);
 			return new Text(lines.join("\n"), 0, 0);
 		}
-		// Collapsed: one label line. The command and its output stay behind
-		// Ctrl+O; the activity summary already counts the work.
+		const preview = briefCommand(command);
 		return {
 			render(width) {
 				if (width <= 0) return [];
+				const label = theme.fg("toolTitle", boldVerb(theme, description));
+				const budget = Math.min(80, width - visibleWidth(label) - 3);
+				const brief = preview.toLowerCase() === description.toLowerCase()
+					? "" : stripTerminalSequences(truncateToWidth(preview, budget, "…"));
 				return [
-					theme.fg("toolTitle", boldVerb(theme, description)),
-				...(manualHint ? [theme.fg("dim", `  ${bgHintText(Boolean(process.env.TMUX))}`)] : []),
-				].map(line => truncateToWidth(line, width));
+					truncateToWidth(label + (brief ? theme.fg("dim", ` (${brief})`) : ""), width),
+					...(manualHint ? [truncateToWidth(theme.fg("dim", `  ${bgHintText(Boolean(process.env.TMUX))}`), width)] : []),
+				];
 			},
 			invalidate() {},
 		};
+	}
+
+	function briefCommand(command: string): string {
+		const lines = command.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+		return lines.length > 1 ? `${lines[0]} …` : lines[0] ?? "";
 	}
 
 	function editLineSummary(diff: string): string | undefined {
@@ -1116,7 +1124,7 @@ function taskElapsed(task: BgTask): string {
 		});
 	});
 
-	function operationHeader(component: Component, theme: { fg: (token: string, text: string) => string }, context: { isPartial?: boolean; isError?: boolean; toolCallId?: string; invalidate?: () => void; state?: Record<string, unknown> }): Component {
+	function operationHeader(component: Component, theme: { fg: (token: string, text: string) => string }, context: { expanded?: boolean; isPartial?: boolean; isError?: boolean; toolCallId?: string; invalidate?: () => void; state?: Record<string, unknown> }): Component {
 		return {
 			render(width) {
 				if (width < 3) return component.render(width);
@@ -1128,9 +1136,12 @@ function taskElapsed(task: BgTask): string {
 				// of a second row. A running call needs no "Running" suffix: its
 				// spinner and progressive verb already say so.
 				const suffix = liveTask ? ` · ${backgroundTag(liveTask)}` : "";
-				return component.render(width - 2).map((line, index) => {
+				const bodyWidth = width - 2;
+				const headingWidth = bodyWidth - visibleWidth(suffix);
+				// Budget the status before the collapsed row fits its command preview.
+				return component.render(context.expanded ? bodyWidth : Math.max(1, headingWidth)).map((line, index) => {
 					if (index === 0 && suffix) {
-						line = truncateToWidth(line, Math.max(0, width - 2 - suffix.length), "") + theme.fg("muted", suffix);
+						line = truncateToWidth(line, headingWidth, "") + theme.fg("muted", suffix);
 					}
 					return truncateToWidth(`${index === 0 ? theme.fg(color, icon) : " "} ${line}`, width);
 				});
