@@ -39,7 +39,7 @@ function formatGetLines(task: Task, state: TaskState): string {
  * Pure formatter: `(op, state) → string`. Closed switch on `op.kind` —
  * adding a new `Op` variant fails to compile here until a branch is added.
  * The strings on each branch are byte-equivalent to pre-refactor `todo.ts`
- * reducer output.
+ * reducer output, except that an update the Todos panel cannot show says so.
  */
 export function formatContent(op: Op, state: TaskState): string {
 	switch (op.kind) {
@@ -50,11 +50,19 @@ export function formatContent(op: Op, state: TaskState): string {
 			return `Created #${t.id}: ${sanitizeTerminalText(t.subject)} (pending)`;
 		}
 		case "update": {
-			if (!op.changed) {
+			if (op.changedFields.length === 0) {
 				return `No change: #${op.id} already matches the requested values (status: ${op.toStatus})`;
 			}
 			const transition = op.fromStatus !== op.toStatus ? ` (${op.fromStatus} → ${op.toStatus})` : "";
-			return `Updated #${op.id}${transition}`;
+			// A Todos panel row (view/format.ts formatOverlayTaskLine) prints status,
+			// subject, blockers, and activeForm only while in_progress.
+			const shown = (field: string) =>
+				field === "status" ||
+				field === "subject" ||
+				field === "blockedBy" ||
+				(field === "activeForm" && op.toStatus === "in_progress");
+			if (op.changedFields.some(shown)) return `Updated #${op.id}${transition}`;
+			return `Updated #${op.id} (${op.changedFields.join(", ")} only — not shown in the Todos panel, which displays status, subject, active text while in progress, and open blockers)`;
 		}
 		case "delete":
 			return `Deleted #${op.id}: ${sanitizeTerminalText(op.subject)}`;

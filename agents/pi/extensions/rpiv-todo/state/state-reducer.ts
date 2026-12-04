@@ -14,7 +14,7 @@ import { detectCycle } from "./task-graph.js";
  */
 export type Op =
 	| { kind: "create"; taskId: number }
-	| { kind: "update"; id: number; fromStatus: TaskStatus; toStatus: TaskStatus; changed: boolean }
+	| { kind: "update"; id: number; fromStatus: TaskStatus; toStatus: TaskStatus; changedFields: string[] }
 	| { kind: "delete"; id: number; subject: string }
 	| { kind: "list"; statusFilter?: TaskStatus; includeDeleted: boolean }
 	| { kind: "get"; task: Task }
@@ -39,7 +39,7 @@ export function changesState(op: Op): boolean {
 		case "clear":
 			return true;
 		case "update":
-			return op.changed;
+			return op.changedFields.length > 0;
 		case "list":
 		case "get":
 		case "error":
@@ -62,27 +62,25 @@ function sameRecord(a: Record<string, unknown> | undefined, b: Record<string, un
 }
 
 /**
- * Did this `update` change anything? Compares the task before/after the params
- * are applied. A no-effect update — `status` set to its current value, or any
- * field re-sent unchanged — returns false, letting the response envelope say
- * "No change" instead of "Updated #N". Without this, a no-op update is
- * indistinguishable from a real mutation, which can drive a model to re-issue
- * the same call in a loop.
+ * Names of the task fields an `update` changed, by comparing the task
+ * before/after the params are applied. A no-effect update — `status` set to
+ * its current value, or any field re-sent unchanged — returns [], letting the
+ * response envelope say "No change" instead of "Updated #N". Without this, a
+ * no-op update is indistinguishable from a real mutation, which can drive a
+ * model to re-issue the same call in a loop. The names also tell the envelope
+ * whether the Todos panel can show the change.
  *
  * blockedBy is order-sensitive (the reducer preserves insertion order);
  * metadata round-trips through JSON persistence, so JSON-equality is the
  * operative notion of "changed".
  */
-function taskChanged(before: Task, after: Task): boolean {
-	return (
-		before.subject !== after.subject ||
-		before.status !== after.status ||
-		before.description !== after.description ||
-		before.activeForm !== after.activeForm ||
-		before.owner !== after.owner ||
-		!sameNumberList(before.blockedBy, after.blockedBy) ||
-		!sameRecord(before.metadata, after.metadata)
+function changedFields(before: Task, after: Task): string[] {
+	const fields: string[] = (["subject", "status", "description", "activeForm", "owner"] as const).filter(
+		(field) => before[field] !== after[field],
 	);
+	if (!sameNumberList(before.blockedBy, after.blockedBy)) fields.push("blockedBy");
+	if (!sameRecord(before.metadata, after.metadata)) fields.push("metadata");
+	return fields;
 }
 
 /**
@@ -201,7 +199,7 @@ export function applyTaskMutation(state: TaskState, action: TaskAction, params: 
 					id: updated.id,
 					fromStatus: current.status,
 					toStatus: newStatus,
-					changed: taskChanged(current, updated),
+					changedFields: changedFields(current, updated),
 				},
 			};
 		}
