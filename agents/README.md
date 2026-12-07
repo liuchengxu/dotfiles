@@ -110,6 +110,7 @@ Skills in use:
 | `ask-models` | `pi` with the requested models' providers signed in. |
 | `adversarial-review` | `gh` for PR reviews. |
 | `vpn` | Clash Verge running. Also link `scripts/vpnctl` to `~/.local/bin/vpnctl`, so it works when Claude is down. |
+| `slack` | `codex` signed in with its Slack app connected. Also link `scripts/slack` to `~/.local/bin/slack`. |
 
 Grafana MCP server, added once per agent. The first query opens a browser
 login; the token stays in `~/.mcp-auth`.
