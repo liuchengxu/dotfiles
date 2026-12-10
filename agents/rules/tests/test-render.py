@@ -3,12 +3,15 @@ import tempfile,subprocess,os,shutil
 rules=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
  t=Path(tmp);h=t/'home';h.mkdir();r=t/'rules';shutil.copytree(rules,r,ignore=shutil.ignore_patterns('__pycache__'))
- paths={'claude':'.claude/CLAUDE.md','codex':'.codex/AGENTS.md','pi':'.pi/agent/AGENTS.md'}
+ paths={'antigravity':'.gemini/config/AGENTS.md','claude':'.claude/CLAUDE.md','codex':'.codex/AGENTS.md','pi':'.pi/agent/AGENTS.md'}
  s=h/'.local/state/agent-rules'
  def run(*args):return subprocess.run(['python3',str(r/'render.py'),*args],env={**os.environ,'HOME':str(h)},capture_output=True,text=True)
  res=run('--check');assert res.returncode!=0 and 'No machine file' in res.stderr
  s.mkdir(parents=True);(s/'machine').write_text('nowhere\n');res=run('--check');assert res.returncode!=0 and 'No rules for machine' in res.stderr
  (s/'machine').write_text('studio\n')
+ (r/'agents'/'extra.md').write_text('# Extra\n')
+ res=run('--check');assert res.returncode!=0 and 'unmapped agent overlays: extra' in res.stderr
+ (r/'agents'/'extra.md').unlink()
  assert run('--check').returncode==1
  assert run().returncode==0 and not (h/'.claude').exists()
  assert run('--apply').returncode==0 and run('--check').returncode==0
@@ -18,6 +21,8 @@ with tempfile.TemporaryDirectory() as tmp:
   assert 'An acknowledgement alone does not count.' in text
   assert 'retry once in the same turn' in text
   assert ('Every operation the agent starts is visible' in text)==(n=='pi')
+  assert ('`grafana` MCP:' in text)==(n=='antigravity')
+  assert 'pipedream-slack' not in text
   assert text.index('## Clear communication')<text.index('## Machines')<text.index('# Studio rules')
  assert not (s/'backups').exists() or not list((s/'backups').glob('*/*'))
  assert run('--apply').returncode==0 and len(list((s/'backups').iterdir()))==1
@@ -28,4 +33,9 @@ with tempfile.TemporaryDirectory() as tmp:
  res=run('--apply');assert res.returncode!=0 and 'Refused' in res.stdout and p.read_bytes()==before
  assert run('--check').returncode==1
  p.unlink();p.symlink_to(h/paths['codex']);assert run('--apply').returncode!=0 and p.is_symlink()
- print('PASS: machine file required, preview read-only, missing files created, check detects drift, backups keep originals, adapters scoped, apply idempotent, edited files and symlinks refused.')
+ p.unlink();assert run('--apply').returncode==0
+ pi_path=h/paths['pi'];pi_path.unlink();pi_path.mkdir()
+ claude_before=(h/paths['claude']).read_bytes()
+ (r/'common.md').write_text((r/'common.md').read_text()+'\nBlocked by dir.\n')
+ res=run('--apply');assert res.returncode!=0 and 'Refused' in res.stdout and pi_path.is_dir() and (h/paths['claude']).read_bytes()==claude_before
+ print('PASS: machine file required, overlay mismatch rejected, preview read-only, missing files created, check detects drift, backups keep originals, adapters scoped, apply idempotent, edited files/symlinks/directories refused without partial writes.')

@@ -1,7 +1,7 @@
 # Agent configuration
 
-One source for the rules and skills of Codex, Claude Code, and Pi on every
-machine. Each machine renders its own instruction files from
+One source for the rules and skills of Antigravity, Codex, Claude Code, and Pi
+on every machine. Each machine renders its own instruction files from
 these sources. Nothing syncs automatically: preview, apply, then check.
 
 ## Layout
@@ -11,7 +11,7 @@ these sources. Nothing syncs automatically: preview, apply, then check.
 | `rules/common.md` | Rules for every agent on every machine. |
 | `rules/environment.md` | The machines, their users, and how to reach each one. |
 | `rules/machines/<machine>.md` | Rules for one machine. Names the machine. |
-| `rules/agents/<agent>.md` | Rules for one agent: `claude`, `codex`, or `pi`. |
+| `rules/agents/<agent>.md` | Rules for one agent: `antigravity`, `claude`, `codex`, or `pi`. |
 | `rules/render.py` | Renders the rules for this machine. |
 | `rules/tests/` | Renderer tests. |
 | `skills/<skill>/` | One skill. Only skills in use live here. |
@@ -33,6 +33,7 @@ file. Network addresses stay in `~/.ssh/config`; rules use SSH aliases.
 
 | Agent | Generated file |
 |---|---|
+| Antigravity | `~/.gemini/config/AGENTS.md` |
 | Claude Code | `~/.claude/CLAUDE.md` |
 | Codex | `~/.codex/AGENTS.md` |
 | Pi | `~/.pi/agent/AGENTS.md` |
@@ -75,26 +76,32 @@ A missing file is created.
 
 One source: each agent's skill directory is a symlink to the whole
 `~/.dotfiles/agents/skills` directory, so a skill added to the repo is visible
-to Codex, Claude Code, and Pi with no per-skill link step. Run once per
-machine after cloning:
+to Antigravity, Codex, Claude Code, and Pi with no per-skill link step. Run once
+per machine after cloning:
 
 ```bash
-for d in ~/.agents/skills ~/.claude/skills ~/.codex/skills ~/.pi/agent/skills; do
+for d in ~/.agents/skills ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills ~/.pi/agent/skills; do
   if [ -e "$d" ] && [ ! -L "$d" ]; then
-    mv "$d" "$d.pre-single-source" || { echo "skip $d: $d.pre-single-source already exists"; continue; }
+    if [ -e "$d.pre-single-source" ] || [ -L "$d.pre-single-source" ]; then
+      echo "skip $d: $d.pre-single-source already exists"
+      continue
+    fi
+    mv "$d" "$d.pre-single-source" || { echo "skip $d: move failed"; continue; }
   fi
   ln -sfn ~/.dotfiles/agents/skills "$d"
 done
 ```
 
 A real directory is moved aside, never deleted: it may hold skills that were
-never linked into the repo, and a move that fails stops that directory —
-linking into a surviving real directory would nest a `skills` symlink inside
-it. Merge anything worth keeping into the repository directory, then remove
-the `.pre-single-source` copy.
+never linked into the repo. Checking for an existing `.pre-single-source` path
+(including a dangling symlink) before calling `mv` prevents `mv` from nesting
+`$d` inside an existing backup directory, and a failed move stops that
+directory so `ln` never nests a `skills` symlink inside it. Merge anything worth
+keeping into the repository directory, then remove the `.pre-single-source`
+copy.
 
 An agent-specific skill that must not be shared goes in a subdirectory of that
-agent's own config outside these four paths. Pi silently skips a skill whose
+agent's own config outside these five paths. Pi silently skips a skill whose
 frontmatter is not strict YAML; Claude loads it anyway. Quote a `description`
 that contains `: `. After adding a skill, confirm that Pi lists it:
 `pi -p --no-session "List your skills by name." < /dev/null`.
@@ -103,14 +110,20 @@ Skills in use:
 
 | Skill | Needs |
 |---|---|
-| `grafana-logs` | The Grafana MCP server in each agent (below). |
-| `writing-issues-and-prs` | `gh`. |
-| `writing-docs` | — |
-| `eli5` | Firefox, to open the page. |
-| `ask-models` | `pi` with the requested models' providers signed in. |
 | `adversarial-review` | `gh` for PR reviews. |
-| `vpn` | Clash Verge running. Also link `scripts/vpnctl` to `~/.local/bin/vpnctl`, so it works when Claude is down. |
+| `ask-models` | `pi` with the requested models' providers signed in. |
+| `code-minimalism` | — |
+| `eli5` | Firefox, to open the page. |
+| `grafana-logs` | The Grafana MCP server in each agent (below). |
+| `implement-and-review` | — |
+| `review-desk` | `gh`, `python3`, `node`. |
+| `shed` | Shed desktop app. |
 | `slack` | `codex` signed in with its Slack app connected. Also link `scripts/slack` to `~/.local/bin/slack`. |
+| `trim-docs` | — |
+| `visual-html` | A browser capture tool and image inspection. |
+| `vpn` | Clash Verge running. Also link `scripts/vpnctl` to `~/.local/bin/vpnctl`, so it works when Claude is down. |
+| `writing-docs` | — |
+| `writing-issues-and-prs` | `gh`. |
 
 Grafana MCP server, added once per agent. The first query opens a browser
 login; the token stays in `~/.mcp-auth`.
@@ -203,6 +216,9 @@ git config --global core.hooksPath ~/.dotfiles/agents/git-hooks
 - A repository that sets its own `core.hooksPath` does not run these hooks.
   The `pre-commit` framework refuses to install while a global hooks path is
   set: unset it, run `pre-commit install`, then set it again.
+- Global ignores (`git config --global core.excludesfile ~/.gitexcludes`, linked
+  from `gitexcludes`) must include `.agents/worktrees/` so canonical task
+  worktrees under `$PROJECT/.agents/worktrees/` do not dirty the main checkout.
 
 ## Pi extensions
 
@@ -213,9 +229,7 @@ directory through the `extensions` array in `~/.pi/agent/settings.json` (machine
 "extensions": ["/Users/xlc/.dotfiles/agents/pi/extensions"]
 ```
 
-New `.ts` files need no link step and load at the next session start or `/reload`. Two
-extensions are exceptions that live only in their worktrees and stay linked individually
-in `~/.pi/agent/extensions/`: `auto-session-name.ts` and `idle-compaction.ts`.
+New `.ts` files need no link step and load at the next session start or `/reload`.
 
 Pi packages install per machine with `pi install npm:<package>`:
 
@@ -264,6 +278,21 @@ These stay on each machine and out of the repository:
 | `~/.local/state/agent-rules/backups/` | Generated files as they were before each apply. |
 | `~/.ssh/config` | Address, user, key, and pinned host key for each alias. |
 
+## Local YubiKey signing setup
+
+Run by the operator (never by an agent without explicit provisioning approval)
+from a local Terminal window on a Mac with the YubiKey plugged in:
+
+```bash
+~/.dotfiles/agents/claude/scripts/yubikey-local-setup
+~/.local/bin/yubikey-pin-store
+```
+
+`yubikey-local-setup` downloads the key handle, points `~/.gitconfig-babylonlabs`
+at `~/.local/bin/yubikey-sign`, and verifies one signature. `yubikey-pin-store`
+stores the PIN in the login keychain so later signatures need only a Sign click
+and a tap.
+
 ## Add a machine
 
 1. Add a row to `rules/environment.md`.
@@ -304,7 +333,7 @@ Steps, each with the user's approval:
    `~/.local/state/agent-rules/backups/pre-migration-<UTC time>/`, then apply
    and check.
 4. Move `shared-working-rules.ts` aside, or Pi loads the old rules as well.
-5. Replace the four skill directories with links to the whole repository skills
+5. Replace the five skill directories with links to the whole repository skills
    directory (see Skills). Move any real directory aside first; its skills are
    worth merging into the repository directory before the copy is removed.
 6. Add the Grafana MCP server to Codex. Claude and Pi already have it.

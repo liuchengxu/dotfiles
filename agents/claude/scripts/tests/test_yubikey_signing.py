@@ -134,6 +134,54 @@ exit 0
                 self.assertEqual(result.returncode, 97, result.stderr)
                 self.assertIn("YUBIKEY_SIGNING_CANCELLED", result.stderr)
 
+    def test_local_setup_verifies_signature_via_public_key_and_stdin(self):
+        real_keygen = Path("/opt/homebrew/opt/openssh/bin/ssh-keygen")
+        if not real_keygen.is_file():
+            real_keygen = Path("/usr/bin/ssh-keygen")
+        fake_home = self.root / "home"
+        ssh_dir = fake_home / ".ssh"
+        bin_dir = fake_home / ".local/bin"
+        ssh_dir.mkdir(parents=True)
+        bin_dir.mkdir(parents=True)
+        staged_key = self.root / "staged_key"
+        subprocess.run(
+            [str(real_keygen), "-q", "-t", "ed25519", "-N", "", "-f", str(staged_key)],
+            check=True,
+            timeout=10,
+        )
+        (ssh_dir / "yubikey-primary.pub").write_bytes((self.root / "staged_key.pub").read_bytes())
+        (fake_home / ".gitconfig-babylonlabs").write_text(
+            '[gpg "ssh"]\n\tprogram = ~/.local/bin/remote-yubikey-sign\n'
+        )
+        gate = bin_dir / "yubikey-sign"
+        gate.write_text(
+            f'#!/bin/bash\nset -euo pipefail\nmsg="${{@: -1}}"\n'
+            f'exec "{real_keygen}" -Y sign -n git -f "$HOME/.ssh/yubikey-primary" "$msg"\n'
+        )
+        gate.chmod(0o700)
+        askpass = bin_dir / "ssh-askpass"
+        askpass.write_text("#!/bin/bash\nexit 0\n")
+        askpass.chmod(0o700)
+        keygen_shim = self.script(
+            "setup-keygen",
+            f'if [ "${{1:-}}" = "-K" ]; then cp "{staged_key}" ./id_ed25519_sk_rk; exit 0; fi\n'
+            f'exec "{real_keygen}" "$@"\n',
+        )
+        setup_script = (SCRIPTS / "yubikey-local-setup").read_text().replace(
+            "/opt/homebrew/opt/openssh/bin/ssh-keygen", str(keygen_shim)
+        )
+        setup_bin = self.script("run-yubikey-local-setup", setup_script)
+        result = subprocess.run(
+            [str(setup_bin)],
+            env=dict(self.env, HOME=str(fake_home)),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn('Good "git" signature for check', result.stdout)
+        self.assertIn("program = ~/.local/bin/yubikey-sign", (fake_home / ".gitconfig-babylonlabs").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

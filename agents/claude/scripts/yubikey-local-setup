@@ -43,7 +43,9 @@ echo "Prove one signature: a dialog opens; type the PIN in it, or click Sign whe
 check=$(mktemp -d)
 echo "yubikey local signing check $(date -u +%FT%TZ)" > "$check/msg"
 "$GATE" -Y sign -n git -f "$PUB" "$check/msg"
-printf 'check %s\n' "$want" > "$check/allowed_signers"
-"$KEYGEN" -Y verify -f "$check/allowed_signers" -I check -n git -s "$check/msg.sig" "$check/msg"
+pub_key=$(awk 'NF >= 2 { print $1, $2; exit }' "$PUB")
+[ -n "$pub_key" ] || { echo "invalid public key in $PUB" >&2; rm -rf "$check"; exit 1; }
+printf 'check %s\n' "$pub_key" > "$check/allowed_signers"
+"$KEYGEN" -Y verify -f "$check/allowed_signers" -I check -n git -s "$check/msg.sig" < "$check/msg"
 rm -rf "$check"
 echo "Local signing is ready. Run yubikey-pin-store once to keep the PIN in the login keychain, so that later signatures need only a click and a tap."

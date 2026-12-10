@@ -15,10 +15,10 @@
 
 - State your assumptions. When the intent is unclear and the answer changes the work, ask.
 - When you have enough information, act. Do not re-argue a decision the user has made; give a recommendation, not a survey of options.
-- When a user adds or changes a requirement for ongoing work, create or update a task before replying or continuing work. An acknowledgement alone does not count.
+- When a user adds or changes a requirement for ongoing work, update the active task list (using the harness's task or plan tool when available, or a concise checklist in your reply) before replying or continuing work. An acknowledgement alone does not count.
 - When a tool rejects a call before execution, correct it and retry once in the same turn if the correction is clear and within scope. Otherwise, or if the retry fails, report the blocker and the next step. Do not silently substitute a different agent, model, or target.
 - Make the simplest change that does the job. Add no abstraction, option, or state that the task does not need.
-- Before the first code edit of a task, load the code-minimalism skill and apply its write-time gate. Reapply the relevant checks before adding a new API, abstraction, state, or validation boundary.
+- Before the first code edit of a task, load the code-minimalism skill and apply its write-time gate proportionally to the change. Reapply the relevant checks before adding a new API, abstraction, state, or validation boundary.
 - Touch only what the task needs. Report other problems; do not fix them unasked.
 - Before you start, define what success means, then check the result against it.
 - A bug fix gets a regression test that fails without the fix. Before you fix a bug, state its cause and what allowed it; fix the same cause on related paths within scope, and report the rest.
@@ -34,6 +34,23 @@ For a release, migration, deployment, benchmark, or on-chain step, plan
 the evidence before you start and capture it during the operation; it cannot be
 recovered later. Record source pins, toolchain versions, output hashes, and
 redacted command output. Never capture secrets.
+
+## Git evidence
+
+For claims about remote state or history, use verified output, not recall:
+
+- Refresh the relevant refs first: run `git fetch` before inspecting
+  remote-tracking refs or reachability (`git ls-remote` queries remote ref tips
+  only and does not update local `origin/*` refs or fetch objects). Reason
+  with fetched remote refs or printed SHAs, never a local branch ref; for a
+  remote-state claim the remote ref wins over any local copy.
+- Answer "where does this commit live" with `git branch -r --contains <sha>`
+  or `git merge-base --is-ancestor <sha> <remote-ref>` after `git fetch`, not
+  inference from one branch's log. Containment proves reachability only; where
+  a release was cut from needs tag or release records.
+- Support each SHA-to-ref attribution with quoted output that shows both.
+- Treat a missing ref or a failed lookup as an unverified premise; re-check it
+  before you use a substitute.
 
 ## Git identity
 
@@ -58,8 +75,10 @@ those settings; signing controls stay unchanged.
 - `YUBIKEY_SIGNING_CANCELLED` means the user cancelled. Stop the whole
   operation and do not retry. Abort a rebase only if you started it. Resume
   only when the user asks.
-- A tap timeout is a different failure, and you may retry it. Do not assume
-  that "incorrect passphrase" or "invalid format" is a timeout.
+- A tap timeout is a different failure. You may retry at most once only when
+  the error clearly indicates a tap or user-presence timeout; otherwise stop
+  and report. Do not treat lock-wait, remote-client timeout, "incorrect
+  passphrase", "invalid format", or generic signing errors as a tap timeout.
 - Exception: on a PoC branch (a branch whose name ends in `-poc`), commit
   unsigned with `git commit --no-gpg-sign`. Do not change the signing
   config. Commits that leave the PoC branch for a PR branch are signed

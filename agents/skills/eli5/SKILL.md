@@ -46,6 +46,9 @@ cannot write the sentence, read the source before drawing.
 - The picture carries the relationship: boxes, arrows, and one highlighted
   thing. Label every box with a noun and every arrow with a verb. Cover the
   words; if the picture no longer explains, redraw it.
+- Group connected boxes adjacent to each other, route connectors orthogonally
+  along clear corridors instead of across boxes, and run a geometry check for
+  box overlaps and avoidable crossings before handoff.
 - Define an unfamiliar term once, beside the picture that uses it. Expand
   unfamiliar acronyms. Compare unfamiliar quantities when useful ("2 MB ≈ one photo").
 - When explaining a decision, state the recommendation and the conditions

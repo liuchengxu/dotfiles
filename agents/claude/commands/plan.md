@@ -4,8 +4,8 @@ Produce a source-grounded plan for the requested outcome. This command is
 planning-only; do not implement or publish changes.
 
 Inspect the relevant code, constraints, consumers, tests, and CI. Use independent
-delegation only when it improves coverage. Apply `doc-review` for the document
-and `notes-tiers` for its location.
+delegation only when it improves coverage. Apply `writing-docs` for the document
+and the `Session files` rule for its location.
 
 The plan must let a cold reader assess the problem, proposed behavior, material
 alternatives, affected files and interfaces, verification, risks, and unresolved
