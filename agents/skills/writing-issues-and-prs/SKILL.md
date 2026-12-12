@@ -8,8 +8,8 @@ description: >
 
 Write for a maintainer who was not in the session. State why the work exists,
 the intended result, and the evidence. Describe the final state, not the
-journey. Drafting does not authorize posting, creating an issue or PR, or
-applying labels.
+journey. Drafting does not authorize code edits or changes on GitHub,
+including editing a PR, posting, creating an issue or PR, or applying labels.
 
 ## Structure
 
@@ -22,8 +22,9 @@ applying labels.
 3. Otherwise, a PR uses `## Why`, `## What`, and `## How` (below). An issue is
    prose, with bold labels only where distinct concerns would hide.
 
-Replace every template prompt with content. Never leave an empty section, a
-`None` line, or `N/A`. Omit a section that asks nothing of the reader.
+Replace every template prompt with content. Keep required fields and follow
+the template's instructions for inapplicable fields. Otherwise omit empty
+sections and do not leave `None` or `N/A` lines.
 
 ## PR sections
 
@@ -33,11 +34,12 @@ Replace every template prompt with content. Never leave an empty section, a
   non-obvious choice was made. Not a file list or a narration of the diff.
 - **How:** what a reader must do: migration, renamed artifact or command,
   deployment order, rollback limit, pre-merge step. Show before and after
-  where a reader would otherwise guess. Omit it when the change asks nothing.
+  where a reader would otherwise guess. Omit it if the change asks nothing and
+  the template does not require it.
 
-Add `## Verification` only for material evidence that CI does not show, or for
-an open gap. Add `## Scope and non-goals` only when an exclusion or an
-unchanged guarantee could mislead the reviewer.
+Unless the template requires them, add `## Verification` only for material
+evidence that CI does not show or an open gap. Add `## Scope and non-goals`
+only when the reader could miss an exclusion or unchanged guarantee.
 
 A tiny single-purpose PR can be one short paragraph that answers the same
 questions. A small file count alone does not qualify it.
@@ -59,7 +61,9 @@ say that it is temporary and state its lifecycle:
 - **Removal:** what a maintainer deletes or reverts, and how they confirm it is
   no longer needed.
 
-Mark it in the code too, with a comment that links the retirement issue.
+If code edits are separately authorized, add a workaround comment. Link the
+retirement issue if one exists. Otherwise name the actual trigger or say it
+is unknown. Without edit authorization, note the missing comment.
 
 ## Issue content
 
@@ -101,7 +105,8 @@ issue" does not replace it.
 - Put `Closes #N` or `Fixes #N` on its own line at the end.
 - Stacked PRs: each body stands alone and leads with its own problem. Do not
   repeat links or order that the stack shows. Explain a dependency only when it
-  changes the review. After a rename anywhere in the stack, update every body.
+  changes the review. After a rename anywhere in the stack, draft updates to
+  every body. Do not apply them on GitHub without authorization.
 
 ## Evidence
 
@@ -121,8 +126,9 @@ something was verified.
 - If a weakness may still be exploitable on a deployed or public branch, do not
   publish inputs, reproduction, or witness. Use the repository's private
   security process. If none is known, stop and ask.
-- Do not list CI checks, commands, or pass counts. Do not mention agent or
-  model reviews, verdicts, or counts; state the finding itself.
+- Omit lists of CI checks, commands, and pass counts unless the template
+  requires that evidence. State findings without naming agent or model
+  reviews, verdicts, or counts.
 - When the evidence supports only a narrower statement, write the narrower
   statement. When the cause is unknown, say what is known.
 
@@ -152,12 +158,7 @@ new diff settles. Show the reply to the user and get approval before posting.
 
 ## Before delivery
 
-- No template prompt, empty section, `None`, or `N/A` remains.
-- No generator footer.
-- Every material claim has evidence, or is worded as narrowly as the evidence.
-- A temporary change names its gap, its retirement trigger, and its removal.
-- Every ID, code reference, and coined term resolves for a reader outside the
-  session. The `Stand alone` section of `writing-docs` covers reference closure.
-- Nothing is posted, created, or labeled without the user's approval.
-- No bare `@name` unless it is a real login you mean to notify; put roles,
+- Resolve IDs, code references, and coined terms for readers outside the session.
+  See [Stand alone](../writing-docs/SKILL.md#stand-alone).
+- Leave `@name` bare only for a real login you mean to notify. Put roles,
   placeholders, and package names such as `@types/node` in backticks.

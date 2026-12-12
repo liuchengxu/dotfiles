@@ -13,19 +13,14 @@
 
 ## Working style
 
-- State your assumptions. When the intent is unclear and the answer changes the work, ask.
-- When you have enough information, act. Do not re-argue a decision the user has made; give a recommendation, not a survey of options.
-- When a user adds or changes a requirement for ongoing work, update the active task list (using the harness's task or plan tool when available, or a concise checklist in your reply) before replying or continuing work. An acknowledgement alone does not count.
-- When a tool rejects a call before execution, correct it and retry once in the same turn if the correction is clear and within scope. Otherwise, or if the retry fails, report the blocker and the next step. Do not silently substitute a different agent, model, or target.
-- Make the simplest change that does the job. Add no abstraction, option, or state that the task does not need.
-- Before the first code edit of a task, load the code-minimalism skill and apply its write-time gate proportionally to the change. Reapply the relevant checks before adding a new API, abstraction, state, or validation boundary.
-- Touch only what the task needs. Report other problems; do not fix them unasked.
-- Before you start, define what success means, then check the result against it.
-- A bug fix gets a regression test that fails without the fix. Before you fix a bug, state its cause and what allowed it; fix the same cause on related paths within scope, and report the rest.
-- Before handing off edits, apply the comment policy
-  (`code-minimalism`'s `references/comment-policy.md`) and meaning-preserving
-  compression to the comments and documentation the task touched. A
-  whole-repository trim is a separate, explicitly requested task.
+- State assumptions. Ask if unclear intent changes the work. Otherwise act when ready. Recommend a course of action, not a survey of options. Do not reopen settled decisions.
+- If the user adds or changes a requirement during ongoing work, update the active task list before replying or continuing. Use the harness task or plan tool when available. Otherwise, use a short checklist in your reply. An acknowledgement alone does not count.
+- If a tool rejects a call before it runs, fix it and retry once in the same turn when the fix is clear and in scope. Otherwise, or if the retry fails, report the blocker and next step. Continue independent work. Never silently swap agents, models, or targets.
+- Change only what the task needs. Avoid extra abstractions, options, or state. Report unrelated problems without fixing them.
+- Define success before starting. Check the result against it.
+- Load `code-minimalism` before the first code edit. Apply its write-time gate proportionally to the change, and recheck before adding an API, abstraction, state, or validation boundary.
+- Before fixing a bug, state its cause and what let it happen. Fix the same cause on related paths in scope and report the rest. Add a regression test that fails without the fix.
+- Before handoff, apply `code-minimalism`'s `references/comment-policy.md` and shorten touched comments and docs without losing meaning. Trim the whole repository only on explicit request.
 - When you add or rely on validation, authorization, a signature, or a proof, trace each trusted input to its source and check whether an attacker can fabricate, replay, or make it stale.
 
 ## Operational evidence
@@ -62,13 +57,16 @@ reports `verified: true` and `reason: valid`.
 
 ## Git signing
 
-Commits under `~/src/github.com/babylonlabs-io/` are signed with the user's
-YubiKey. When a commit is authorized, run plain `git commit`; add no signing
-flags. A signing command that seems to hang may be waiting for the user.
+Only repositories under `~/src/github.com/babylonlabs-io/` require YubiKey
+signing. Machine instructions about an attached YubiKey apply only to those
+repositories. Elsewhere, leave signing to Git's existing configuration.
+Except for the PoC rule below, run plain `git commit` without signing flags
+or per-command signing settings. A signing command that seems to hang may
+be waiting for the user.
 
 For agent-run rebases, set `GIT_SEQUENCE_EDITOR=true GIT_EDITOR=true` to avoid
 nvim. If an editor opens, abort only the rebase you started and rerun with
-those settings; signing controls stay unchanged.
+those settings. Keep signing controls unchanged.
 
 - Never work around a signing failure: no `--no-gpg-sign`, no change to
   `commit.gpgsign` or `gpg.ssh.program`, no other key.
@@ -76,13 +74,13 @@ those settings; signing controls stay unchanged.
   operation and do not retry. Abort a rebase only if you started it. Resume
   only when the user asks.
 - A tap timeout is a different failure. You may retry at most once only when
-  the error clearly indicates a tap or user-presence timeout; otherwise stop
+  the error clearly indicates a tap or user-presence timeout. Otherwise stop
   and report. Do not treat lock-wait, remote-client timeout, "incorrect
   passphrase", "invalid format", or generic signing errors as a tap timeout.
-- Exception: on a PoC branch (a branch whose name ends in `-poc`), commit
-  unsigned with `git commit --no-gpg-sign`. Do not change the signing
-  config. Commits that leave the PoC branch for a PR branch are signed
-  again there, by the normal rule.
+- Exception: for each authorized commit on a branch ending in `-poc`, use
+  `git commit --no-gpg-sign` from the start. Never use this exception to
+  bypass a signing failure. Leave signing config unchanged. Sign commits
+  again under the normal rule when they move to a PR branch.
 
 ## Repository worktrees
 
@@ -106,12 +104,10 @@ intermediates. Give the path in the final report.
   consistent terms, one instruction per step, conditions before actions.
 - Follow the user's requested language and document style.
 - Preserve technical precision, identifiers, and quoted text.
-- Long replies are hard for the user to read. When a reply runs past about five
-  lines, start it with `result:` and one sentence: the outcome, or the decision
-  the user must make. A skill's own verdict line serves instead. Keep the rest
-  as short as the task permits.
-- Avoid filler, repeated context, and routine step narration. Use bullets when
-  they improve scanning.
-- During investigations, report the findings that affect the decision.
-- Short is not lossy: keep material risks, uncertainty, disagreement, and
-  verification limits, and keep requested documents and technical artifacts complete.
+- For a final reply longer than about five lines, start with `result:` and
+  one sentence giving the outcome or decision needed. A skill's verdict line
+  can serve instead unless the harness requires `result:` to mark completion.
+- Keep replies short. Use bullets when they help scanning. Cut filler,
+  repeated context, and routine narration. Report decision-relevant findings,
+  risks, uncertainty, disagreement, and verification limits. Keep requested
+  documents and technical artifacts complete.

@@ -11,13 +11,12 @@ description: >
 
 # Review desk
 
-A desk is a folder of files plus one HTML page. There is no daemon and no CLI:
-each step is a command you run, and the output is a file. Design notes and the
-test layout are in [README.md](README.md).
+A desk is local files and one HTML page, with no daemon or dedicated CLI.
+See [README.md](README.md) for design and tests.
 
 ```
 desk/
-  raw/meta.json      run inputs: repo, kind, identity, pins
+  raw/meta.json      target inputs and thread tip pins
   raw/*.json         fetched items, as gh returns them
   raw/replies.json   thread analysis   (prompts/thread-reply.md)
   raw/checks.json    finding analysis  (prompts/finding-verdict.md)
@@ -26,41 +25,43 @@ desk/
   state.json         the human's work, moved by Export/Import in the page only
 ```
 
-`raw/` and the data file are regenerable. `state.json` is not: losing it loses
-the review. The page reads it only through Import, so a rebuild cannot
-overwrite it.
+Keep `raw/` as the source snapshot. Rebuild data from it without overwriting
+`state.json`. Keep that file to recover the exported review through Import.
 
 ## Steps
 
-1. **Resolve and print the target.** Repo, kind (`thread` or `finding`),
-   identity (PR number, or milestone), and the pin: the reviewed commit and
-   the branch head for threads, each candidate PR's head for findings. If two
-   of these are ambiguous, ask one question and stop. Write `raw/meta.json`
-   before fetching anything.
-2. **Fetch** with the commands in *Start a run*. Reconcile the count against
-   what GitHub reports; list anything unreachable instead of dropping it.
-3. **Analyse.** For each item, read what is asked and what the code does at
-   the pin.
-   - Threads: draft by `prompts/thread-reply.md` into `raw/replies.json`.
-   - Findings: judge each finding first by `adversarial-review`'s "Findings
-     filed by others", then the fix by `prompts/finding-verdict.md`, into
-     `raw/checks.json`.
-4. **Build** with `build.py` (threads) or `build-findings.py` (findings), then
-   open the page.
-5. **Review.** The human edits the body, sets the decision or verdict, marks
-   each check, and approves. Approval is a transition out of *drafted*, never a
-   flag set in advance.
-6. **Export.** *Export state* writes a revisioned file; *Import state* refuses
-   another desk, another repository, another pin or candidate set, a missing
-   revision, and an older revision. This is the only way state crosses a run.
-7. **Publish, when asked.** The page produces no command and holds no
-   credential. Post exactly the approved set, one item at a time, with
-   `--repo` on every command; thread replies use the command in
-   `writing-issues-and-prs` "Review replies". Verify each result, append a
-   receipt (item id, body digest, posted url or id, timestamp) to
-   `receipts.jsonl` in the run folder, and report what happened. Before
-   retrying a post that may have succeeded, look for the comment on GitHub
-   first: a duplicate reply is worse than a late one.
+1. **Resolve and print the target.** Confirm repo, kind (`thread` or
+   `finding`), and PR number(s) or milestone. Ask before fetching if ambiguous.
+   Write the target to `raw/meta.json` first. Never guess pins.
+2. **Fetch and pin.** Use [Start a run](#start-a-run). Before analysis, record
+   and print reviewed commits and live heads for all thread PRs, and candidate
+   heads from verified `raw/prs.json` results for findings. Reconcile with
+   GitHub. Raise caps (including 200) or paginate. Report unreachable items
+   and remaining gaps.
+3. **Analyse at the pins.** Read each request and the relevant code.
+   - Threads: use `prompts/thread-reply.md` to draft `raw/replies.json`.
+   - Findings: use `adversarial-review`'s “Findings filed by others”, then
+     `prompts/finding-verdict.md` for the fix, in `raw/checks.json`.
+4. **Build and open.** Use `build.py` for threads or `build-findings.py` for findings.
+5. **Review.** The human edits bodies, sets dispositions or verdicts, checks
+   the evidence, and approves through [the gate](#the-gate). For dispositions
+   or groups spanning threads, record one internal `conversation` item with
+   the overall disposition and groups, and an ID distinct from thread roots.
+   Keep it out of `raw/replies.json` and publication. It grants no approval.
+6. **Move state.** Use *Export state* and *Import state*. On GitHub changes,
+   export the old state and fetch into a new run. Before importing, match
+   repo, desk identity, pins, and candidates to the new run. Reject missing
+   metadata or an older revision manually. Thread import can accept missing
+   `repo`, and findings import can accept missing `heads`. Never bypass a
+   rejected import or treat a successful import as approval.
+7. **Publish only when asked and after [the gate](#the-gate).** Post one
+   approved item at a time, never notes, conversation summaries, or
+   `no-reply` rationales. Use `--repo owner/name` with `gh issue` and
+   `repos/owner/name/...` with `gh api`. Follow
+   [Review replies](../writing-issues-and-prs/SKILL.md#review-replies) for threads.
+   Verify each result and append item ID, body digest, posted URL or ID, and
+   timestamp to `receipts.jsonl` in the run folder. Report the outcome. Check
+   GitHub for the comment before retrying an uncertain post.
 
 ## Check status
 
@@ -88,40 +89,44 @@ keeps it open.
 
 ## The gate
 
-An item may leave *drafted* only when all of these hold:
+Approve only from *drafted*, never in advance. Require:
 
-- Every check is `verified`. A finding also needs at least one check; one
-  with none is *not analysed*.
-- For a finding, the verdict closes the issue and the closing comment is
-  written. For a thread, the reply is non-empty and not a duplicate of another
-  reply.
-- `fixed` has a non-draft candidate.
-- The pin still holds. A thread drafted before the branch moved is stale;
-  re-read it, then approve again.
+- Every check `verified` by the human. A finding without checks is *not analysed*.
+- A closing verdict and written comment for a finding, or a non-empty,
+  non-duplicate reply for a thread. `fixed` needs a non-draft candidate.
+- Current pins. A draft from before a head moved is stale.
 
-Approval records `{body, evidence, pin}` digests. Any later change to those
-makes the approval stale, and a stale approval shows as *drafted*, including
-after an import. It is drift detection, not a signature: it proves nothing
-about who approved.
+The page compares `{body, evidence, pin}` to detect drift. This is not a
+signature or proof of who approved. Body text is trimmed and the findings
+verdict is included. The evidence digest covers check IDs and statuses, not
+evidence text. A thread can stay *Ready* after its evidence text changes.
+
+Before reusing approval or posting, manually match the exact body, evidence
+text, and source snapshot to what the human approved. Verify the destination
+and live pins. Check replies and resolution for threads, and issue state,
+discussion, candidate heads, and draft status for findings. Reject missing
+metadata. On drift, stop that item, re-read the source, and get fresh approval.
 
 ## Limits
 
-- State lives in the browser between exports. A crash before *Export state*
-  loses the edits since the last export. One writer at a time.
-- The desk knows only the conversation it was built from. A new reply or a
-  resolved thread is a changed source: re-fetch into a new run, export, import,
-  and the refusal on a moved pin tells you what to re-read.
-- Nothing verifies the meaning of a check; the human does.
+The page knows only its input snapshot. It has no credentials and generates
+no posting command. Use one writer at a time. A crash loses edits made since
+*Export state*.
 
 ## Start a run
 
 ```bash
 T=~/.dotfiles/agents/skills/review-desk/templates
-D=~/notes/<owner>/<repo>/<YYYY-MM-DD>-<slug>
+D="$HOME/notes/owner/name/YYYY-MM-DD-review-replies"
 mkdir -p "$D/raw"
 ```
 
-Threads:
+Replace the example repository, PR or milestone, date, and pins with the run's
+values. Resolve thread pins before running this full command sequence. If a
+pin needs a lookup, write the target metadata first and fill in the pin before
+analysis.
+
+Threads (one desk per PR, including each PR in a stack):
 
 ```bash
 cp "$T"/{core.js,shared.js,shared.css,option-1-inbox.html} "$D/"
@@ -150,6 +155,8 @@ gh pr list --repo owner/name --state open --limit 200 \
 python3 "$T/build-findings.py" --desk "$D" && open "$D/findings.html"
 ```
 
-A PR is a candidate for every issue its body closes (`closes #n`). `--out`
-writes the data file elsewhere; it defaults to the desk. `templates/raw/` is a
-complete synthetic run of both kinds.
+`build-findings.py` matches literal `closes #N` patterns in PR bodies (case
+insensitive, whitespace allowed between `closes` and `#N`). It does not cover
+all GitHub closing references. Reconcile candidates against GitHub. `--out`
+overrides the desk as the data output location. `templates/raw/` has a complete
+synthetic run of both kinds.

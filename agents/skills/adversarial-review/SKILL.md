@@ -130,8 +130,10 @@ Lead with one verdict for the named decision and its main reason. Then:
 Keep each finding to about 40–80 words; this is a guide, not a cap on material
 facts. Show traces when the user asks. A posted review carries the supporting
 evidence for each finding, inline or in collapsed details; "ask me for the
-trace" is not evidence. Withhold exploit details that would expose an unfixed
-path; say so, and publish them after the fix.
+trace" is not evidence. Withhold exploit details if any branch or deployment
+may still be exposed. A fix is not permission to disclose. Follow the
+repository's private security process and get explicit approval before any
+public disclosure. If no process is known, stop and ask.
 
 - **Confidence:** Confirmed (reproduced, tested, or entailed by protocol
   rules) or Code-traced (complete static path, not run). Open questions are
@@ -186,8 +188,9 @@ each item is already fixed, a duplicate, tracked, or covered by a documented
 accepted risk (cite the record). Judge each item at the
 revision it was filed against: Valid, Partially correct (name the false
 supporting claim), False, Not a bug, or Unproven (say what would settle it).
-A fix that landed after the filed revision, in the lineage this review gates,
-makes the item valid then and closed now; a fix only on another branch leaves
-it open. Record the filed and the adjusted severity. Give each item a
+A later patch alone does not prove the original report was valid. Establish
+that independently, then verify whether the fix resolves it at the current
+revision. A fix only on another branch does not close a valid finding on the
+reviewed lineage. Record the filed and adjusted severity. Give each item a
 disposition: Fix, Downrate, Investigate, Refile as a new finding, or Close
 with the reason.

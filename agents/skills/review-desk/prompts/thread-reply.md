@@ -38,8 +38,9 @@ checkable claims over several vague ones.
 Set a proposed decision, but expect the human to change it:
 `fixed` (the code now does what was asked), `wont-fix` (with the reason),
 `explain` (no change; the answer is the code), `needs-discussion`,
-`no-reply` (the thread needs no response; the draft is one line saying why,
-for the human, who closes the thread instead of sending it).
+`no-reply` (the thread needs no response). For `no-reply`, the draft is a
+one-line internal rationale for the human. Never send it, even if approved
+or exported.
 
 ## Output
 
@@ -50,5 +51,5 @@ One `raw/replies.json` entry, keyed by the root comment id:
           "decision": "explain", "draft": "<reply>", "claims": [...]}}
 ```
 
-Only the reply text, the decision, and the claims. No summary of your work, no
-apology, no offer to do more.
+Use the five fields shown. Only use a real thread root ID. Do not add claim
+status, a work summary, an apology, or an offer to do more.

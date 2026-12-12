@@ -22,27 +22,29 @@ intent and report the result.
 | Switch to the fastest reachable node | `vpnctl fastest` |
 | Fastest node excluding some region | `vpnctl fastest --exclude 'HK\|Hong Kong\|香港\|🇭🇰'` |
 | Test nodes against Anthropic by latency (no change) | `vpnctl claude-list` |
-| Is the current Claude node actually working? (no change) | `vpnctl claude-check` |
+| Probe the current route to Anthropic (no change) | `vpnctl claude-check` |
 | Route Claude to fastest node by latency | `vpnctl claude-fastest` |
-| Route Claude to fastest node that *actually reaches* Anthropic | `vpnctl claude-best` |
+| Route Claude to the fastest tested node that passes the probe | `vpnctl claude-best` |
 | Force Claude rules to a specific selector | `vpnctl ensure-claude --target <group>` |
 
-Without `--selector`, commands use the main selector: the group that the
-profile's final `MATCH` rule leads to. Group names differ between machines'
-subscriptions, so take `--target` from `vpnctl status` or `vpnctl list --include-groups`.
+Commands with `--selector` default to the selector reached from the final
+`MATCH` rule, with `Proxies` as a fallback. Group names vary by subscription.
+Take `--target` from `vpnctl status` or `vpnctl list --include-groups`.
 
-`claude-fastest` ranks purely by connect latency — a fast node may still be
-blocked by Anthropic (403/geo-block). `claude-best` adds a verification pass: it
-latency-ranks, then probes the top `--top` (default 5) fastest nodes with a real
-unauthenticated request to Anthropic and picks the first that returns a genuine
-Anthropic response. Prefer `claude-best` when the user says a node is "fast but
-not working" or Claude connectivity is flaky. `claude-check` is the read-only
-diagnostic for the node in use right now.
+`claude-fastest` ranks eligible nodes by latency. It does not test whether
+Anthropic accepts requests on that route. For flaky Claude connectivity, prefer
+`claude-best`. It probes at most the top `--top` eligible nodes (default 5)
+and keeps the first that passes. `claude-check` probes the current route
+without changing it. Both send an unauthenticated request. The probe accepts
+any HTTP status except 403, including 503, if the body is a JSON object with
+`"type": "error"`. A pass does not prove that authenticated service works.
+A failed `claude-best` does not rule out untested nodes.
 
-`--blocked` (on `status`, `claude-fastest`, `ensure-claude`) and `--exclude`
-(on `fastest`) take a regex; the default blocks Hong Kong
-(`HK|Hong Kong|香港|🇭🇰`). Widen it when the user names other regions to avoid,
-e.g. `--blocked 'HK|香港|🇭🇰|SG|新加坡|🇸🇬'`.
+`fastest --exclude` takes a regex and defaults to empty (no exclusions).
+`status`, `claude-fastest`, `claude-best`, and `ensure-claude` support
+`--blocked`, which defaults to `HK|Hong Kong|香港|🇭🇰`. In `status` this only
+flags matches. Widen the regex for explicitly excluded regions, for example
+`--blocked 'HK|Hong Kong|香港|🇭🇰|SG|Singapore|新加坡|🇸🇬'`.
 
 ## Behavior rules
 
@@ -50,22 +52,22 @@ e.g. `--blocked 'HK|香港|🇭🇰|SG|新加坡|🇸🇬'`.
   run freely.
 - **Mutating commands** (`fastest`, `claude-fastest`, `claude-best`,
   `ensure-claude`) switch the active node or rewrite the Clash config and drop
-  existing connections.
+  existing connections (`fastest --keep-connections` skips the disconnect).
   When the request is explicit ("switch to the fastest node") just run it. When
   it's vague ("my VPN is acting up"), prefer `status`/`list` first, then confirm
   before mutating.
-- `ensure-claude`, `claude-fastest`, and `claude-best` edit the Clash config and
-  back it up to `<config>.vpnctl-backup-<timestamp>`; mention the backup path
-  from the output.
-- After a switch, surface the chosen node and its latency from stdout.
-- If a command errors with "mihomo socket not found", Clash Verge isn't running
-  — tell the user to start it rather than retrying.
+- The Claude mutation commands back up the config before writing it. Report
+  the backup path if printed. After a switch, report the node and any latency
+  shown in stdout.
+- If `vpnctl` reports "mihomo socket not found", check the reported path and
+  Clash Verge's state. The app may be running with a different socket. Use
+  `vpnctl --socket PATH ...` if the correct path is known.
 
 ## When Claude itself is down
 
-If the Claude node is blocked, this skill cannot run. When Claude routing
-looks fragile, tell the user that `vpnctl claude-best` and `vpnctl claude-check`
-work from their own terminal: they need only the local mihomo socket.
+If Claude is unavailable, the user can run `vpnctl claude-check` or
+`vpnctl claude-best` from a terminal. These commands do not need a running
+Claude session. They need a reachable local mihomo socket and proxy listener.
 
 Run `vpnctl <cmd> --help` if you need exact flags; the CLI documents each
 subcommand with examples.
